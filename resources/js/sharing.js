@@ -97,6 +97,8 @@ const state = {
     privateNetworkFingerprint: null,
     privateOnlineUsers: new Map(),
     privateChatPeers: new Map(),
+    pendingPrivateRequests: new Map(),
+    approvedPrivateUsers: new Set(),
     privateChatCandidates: new Map(),
     selectedPrivateUser: null,
     privateMessageHistory: [],
@@ -272,7 +274,13 @@ function handlePrivatePresence(member) {
         const leavingName = state.privateOnlineUsers.get(userId)?.name;
 
         state.privateOnlineUsers.delete(userId);
+
+        state.approvedPrivateUsers.delete(String(userId));
+        state.pendingPrivateRequests.delete(String(userId));
+        state.privateChatCandidates.delete(String(userId));
+
         closePrivateChatPeer(userId);
+        deletePrivateConversationHistory(userId);
 
         if (state.call?.peerId === userId) {
             endCall(`${leavingName ?? 'Pengguna'} terputus. Panggilan berakhir.`, false);
@@ -388,7 +396,6 @@ function restorePreviousChatView() {
     state.privatePreviousView = null;
 }
 
-
 async function selectPrivateUser(user) {
     if (state.voiceRecorder) {
         await finishVoiceRecording(false);
@@ -399,7 +406,7 @@ async function selectPrivateUser(user) {
     showPrivateChatView();
 
     el('#private-chat-title').textContent = user.name;
-    el('#private-chat-status').textContent = 'Menghubungkan...';
+    el('#private-chat-status').textContent = 'Mengirim permintaan koneksi...';
 
     renderPrivateOnlineUsers();
     renderCallButtons();
@@ -407,25 +414,31 @@ async function selectPrivateUser(user) {
     renderPrivateFileTransfers();
 
     try {
-        const existing = state.privateChatPeers.get(user.id);
+        const existing = state.privateChatPeers.get(String(user.id));
 
         if (existing?.channel?.readyState === 'open') {
             el('#private-chat-status').textContent = 'P2P terhubung';
             return;
         }
 
-        if (String(state.user.id) < String(user.id)) {
+        if (state.approvedPrivateUsers.has(String(user.id))) {
             await startPrivateChatOffer(user);
-        } else {
-            await sendPrivateSignal(user.id, 'private-chat-invite', {});
+            return;
         }
-    } catch (error) {
-        console.error('Gagal membuka chat pribadi:', error);
+
+        await sendPrivateSignal(user.id, 'private-chat-request', {
+            name: state.user.name,
+        });
 
         el('#private-chat-status').textContent =
-            'Gagal menghubungkan. Coba lagi.';
+            'Permintaan koneksi telah dikirim. Menunggu persetujuan.';
+    } catch (error) {
+        console.error('Gagal mengirim permintaan koneksi:', error);
 
-        showToast(`Chat pribadi gagal: ${error.message}`, true);
+        el('#private-chat-status').textContent =
+            'Gagal mengirim permintaan. Coba lagi.';
+
+        showToast(`Permintaan koneksi gagal: ${error.message}`, true);
     }
 }
 
@@ -434,6 +447,36 @@ function privateConversationKey(userId) {
         String(state.user.id),
         String(userId),
     ].sort().join(':')}`;
+}
+
+function deletePrivateConversationHistory(userId) {
+    try {
+        localStorage.removeItem(privateConversationKey(userId));
+    } catch (error) {
+        console.error('Gagal menghapus riwayat chat:', error);
+    }
+
+    if (state.selectedPrivateUser?.id === String(userId)) {
+        state.privateMessageHistory = [];
+        state.privateMessages.clear();
+
+        const list = el('#private-chat-messages');
+
+        if (list) {
+            list.replaceChildren();
+
+            const empty = document.createElement('div');
+            empty.className = 'chat-empty';
+            empty.textContent =
+                'Riwayat chat telah dihapus karena pengguna terputus.';
+
+            list.append(empty);
+        }
+
+        state.selectedPrivateUser = null;
+
+        el('#private-chat-panel').hidden = true;
+    }
 }
 
 function loadPrivateMessages(userId) {
@@ -1144,15 +1187,19 @@ function privateFileStatus(transfer) {
 }
 
 function closePrivateChatPeer(userId) {
-    const peer = state.privateChatPeers.get(String(userId));
+    userId = String(userId);
 
-    if (!peer) return;
+    const peer = state.privateChatPeers.get(userId);
 
-    peer.channel?.close();
-    peer.pc.close();
+    if (peer) {
+        peer.channel?.close();
+        peer.fileChannel?.close();
+        peer.pc.close();
 
-    state.privateChatPeers.delete(String(userId));
-    state.privateChatCandidates.delete(String(userId));
+        state.privateChatPeers.delete(userId);
+    }
+
+    state.privateChatCandidates.delete(userId);
     discardIncomingVoiceNotes('private', userId);
 
     renderPrivateOnlineUsers();
@@ -1213,58 +1260,136 @@ async function handlePrivateSignal(message) {
     if (!user) return;
 
     if (signal.scope === 'call') {
+        if (!state.approvedPrivateUsers.has(String(from))) {
+            return;
+        }
+
         await handleCallSignal(from, user, signal);
         return;
     }
 
     try {
-        let peer = state.privateChatPeers.get(from);
-
-        if (signal.type === 'private-chat-invite') {
-            if (String(state.user.id) < from && !peer?.pc.localDescription) {
-                await startPrivateChatOffer(user);
-            }
-            return;
-        }
-
-        if (signal.type === 'private-chat-offer') {
-            if (from > String(state.user.id) || peer?.pc.remoteDescription) {
+        if (signal.type === 'private-chat-request') {
+            if (state.approvedPrivateUsers.has(String(from))) {
+                await sendPrivateSignal(
+                    from,
+                    'private-chat-request-accepted',
+                    {},
+                );
                 return;
             }
 
-        if (!peer) {
-            peer = makePrivateChatPeer(user, false);
+            if (state.pendingPrivateRequests.has(String(from))) {
+                return;
+            }
+
+            state.pendingPrivateRequests.set(String(from), user);
+
+            const accepted = window.confirm(
+                `${user.name} ingin terhubung melalui chat pribadi. `
+                + 'Apakah kamu menyetujui permintaan ini?',
+            );
+
+            state.pendingPrivateRequests.delete(String(from));
+
+            if (accepted) {
+                state.approvedPrivateUsers.add(String(from));
+
+                await sendPrivateSignal(
+                    from,
+                    'private-chat-request-accepted',
+                    {},
+                );
+
+                showToast(`Kamu terhubung dengan ${user.name}.`);
+            } else {
+                await sendPrivateSignal(
+                    from,
+                    'private-chat-request-rejected',
+                    {},
+                );
+
+                showToast('Permintaan koneksi ditolak.');
+            }
+
+            renderPrivateOnlineUsers();
+            return;
         }
 
-        if (peer.pc.remoteDescription) return;
+        if (signal.type === 'private-chat-request-accepted') {
+            state.approvedPrivateUsers.add(String(from));
 
-        await peer.pc.setRemoteDescription(signal.payload.description);
-        await drainPrivateChatCandidates(from, peer);
+            if (state.selectedPrivateUser?.id === String(from)) {
+                el('#private-chat-status').textContent =
+                    'Permintaan diterima. Menghubungkan...';
+            }
 
-        const answer = await peer.pc.createAnswer();
-        await peer.pc.setLocalDescription(answer);
+            await startPrivateChatOffer(user);
+            return;
+        }
 
-        await sendPrivateSignal(from, 'private-chat-answer', {
-            description: peer.pc.localDescription,
-        });
+        if (signal.type === 'private-chat-request-rejected') {
+            state.approvedPrivateUsers.delete(String(from));
 
-        if (!state.selectedPrivateUser) {
-        state.selectedPrivateUser = user;
+            if (state.selectedPrivateUser?.id === String(from)) {
+                el('#private-chat-status').textContent =
+                    'Permintaan koneksi ditolak.';
+            }
 
-        showPrivateChatView();
+            showToast(`${user.name} menolak permintaan koneksi.`);
+            return;
+        }
 
-        el('#private-chat-title').textContent = user.name;
-        el('#private-chat-status').textContent = 'Menghubungkan...';
+        if (!state.approvedPrivateUsers.has(String(from))) {
+            return;
+        }
 
-        renderPrivateOnlineUsers();
-        loadPrivateMessages(user.id);
-    }
+        let peer = state.privateChatPeers.get(String(from));
+
+        if (signal.type === 'private-chat-offer') {
+            if (peer?.pc.remoteDescription) return;
+
+            if (!peer) {
+                peer = makePrivateChatPeer(user, false);
+            }
+
+            await peer.pc.setRemoteDescription(
+                signal.payload.description,
+            );
+
+            await drainPrivateChatCandidates(from, peer);
+
+            const answer = await peer.pc.createAnswer();
+            await peer.pc.setLocalDescription(answer);
+
+            await sendPrivateSignal(from, 'private-chat-answer', {
+                description: peer.pc.localDescription,
+            });
+
+            if (!state.selectedPrivateUser) {
+                state.selectedPrivateUser = user;
+
+                showPrivateChatView();
+
+                el('#private-chat-title').textContent = user.name;
+                el('#private-chat-status').textContent =
+                    'Menghubungkan...';
+
+                renderPrivateOnlineUsers();
+                loadPrivateMessages(user.id);
+            }
 
         } else if (signal.type === 'private-chat-answer') {
-            if (!peer?.initiator || peer.pc.remoteDescription) return;
+            if (!peer?.initiator || peer.pc.remoteDescription) {
+                return;
+            }
 
-            await peer.pc.setRemoteDescription(signal.payload.description);
+            await peer.pc.setRemoteDescription(
+                signal.payload.description,
+            );
+
             await drainPrivateChatCandidates(from, peer);
+
         } else if (signal.type === 'private-chat-candidate') {
             const candidate = signal.payload?.candidate;
 
@@ -1272,17 +1397,25 @@ async function handlePrivateSignal(message) {
 
             if (!peer || !peer.pc.remoteDescription) {
                 const candidates =
-                    state.privateChatCandidates.get(from) ?? [];
+                    state.privateChatCandidates.get(String(from)) ?? [];
 
                 candidates.push(candidate);
-                state.privateChatCandidates.set(from, candidates);
+
+                state.privateChatCandidates.set(
+                    String(from),
+                    candidates,
+                );
             } else {
                 await peer.pc.addIceCandidate(candidate);
             }
         }
     } catch (error) {
         closePrivateChatPeer(from);
-        showToast(`Signaling chat pribadi gagal: ${error.message}`, true);
+
+        showToast(
+            `Signaling chat pribadi gagal: ${error.message}`,
+            true,
+        );
     }
 }
 

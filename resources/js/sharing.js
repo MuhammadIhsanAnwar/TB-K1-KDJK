@@ -97,11 +97,12 @@ const state = {
     privateNetworkFingerprint: null,
     privateOnlineUsers: new Map(),
     privateChatPeers: new Map(),
+    privateChatCandidates: new Map(),
     pendingPrivateRequests: new Map(),
     approvedPrivateUsers: new Set(),
-    privateChatCandidates: new Map(),
     selectedPrivateUser: null,
     privateMessageHistory: [],
+    privateHistoryByUser: new Map(),
     privateMessages: new Set(),
     privateSelectedFile: null,
     privateFileTransfers: new Map(),
@@ -406,39 +407,57 @@ async function selectPrivateUser(user) {
     showPrivateChatView();
 
     el('#private-chat-title').textContent = user.name;
-    el('#private-chat-status').textContent = 'Mengirim permintaan koneksi...';
+    el('#private-chat-status').textContent = 'Menunggu persetujuan...';
 
     renderPrivateOnlineUsers();
     renderCallButtons();
     loadPrivateMessages(user.id);
     renderPrivateFileTransfers();
 
-    try {
-        const existing = state.privateChatPeers.get(String(user.id));
+    const userId = String(user.id);
+
+        if (state.approvedPrivateUsers.has(userId)) {
+        const existing = state.privateChatPeers.get(userId);
 
         if (existing?.channel?.readyState === 'open') {
             el('#private-chat-status').textContent = 'P2P terhubung';
             return;
         }
 
-        if (state.approvedPrivateUsers.has(String(user.id))) {
+        try {
             await startPrivateChatOffer(user);
-            return;
+        } catch (error) {
+            console.error(error);
+            showToast(`Chat pribadi gagal: ${error.message}`, true);
         }
 
-        await sendPrivateSignal(user.id, 'private-chat-request', {
-            name: state.user.name,
+        return;
+    }
+
+    if (state.pendingPrivateRequests.has(userId)) {
+        el('#private-chat-status').textContent =
+            'Menunggu pengguna menerima permintaan...';
+        return;
+    }
+
+    try {
+        state.pendingPrivateRequests.set(userId, {
+            name: user.name,
+            time: Date.now(),
         });
 
+        await sendPrivateSignal(userId, 'private-chat-request', {});
+
         el('#private-chat-status').textContent =
-            'Permintaan koneksi telah dikirim. Menunggu persetujuan.';
+            'Permintaan koneksi telah dikirim.';
+
     } catch (error) {
-        console.error('Gagal mengirim permintaan koneksi:', error);
+        state.pendingPrivateRequests.delete(userId);
 
         el('#private-chat-status').textContent =
-            'Gagal mengirim permintaan. Coba lagi.';
+            'Permintaan gagal dikirim.';
 
-        showToast(`Permintaan koneksi gagal: ${error.message}`, true);
+        showToast(`Permintaan gagal: ${error.message}`, true);
     }
 }
 
@@ -449,14 +468,13 @@ function privateConversationKey(userId) {
     ].sort().join(':')}`;
 }
 
-function deletePrivateConversationHistory(userId) {
-    try {
-        localStorage.removeItem(privateConversationKey(userId));
-    } catch (error) {
-        console.error('Gagal menghapus riwayat chat:', error);
-    }
 
-    if (state.selectedPrivateUser?.id === String(userId)) {
+function deletePrivateConversationHistory(userId) {
+    userId = String(userId);
+
+    state.privateHistoryByUser.delete(userId);
+
+    if (state.selectedPrivateUser?.id === userId) {
         state.privateMessageHistory = [];
         state.privateMessages.clear();
 
@@ -472,35 +490,22 @@ function deletePrivateConversationHistory(userId) {
 
             list.append(empty);
         }
-
-        state.selectedPrivateUser = null;
-
-        el('#private-chat-panel').hidden = true;
     }
 }
 
 function loadPrivateMessages(userId) {
+    userId = String(userId);
+
     state.privateMessages.clear();
-    state.privateMessageHistory = [];
+    state.privateMessageHistory =
+        state.privateHistoryByUser.get(userId) ?? [];
 
     const list = el('#private-chat-messages');
     list.replaceChildren();
 
-    try {
-        const saved = JSON.parse(
-            localStorage.getItem(privateConversationKey(userId)) ?? '[]'
-        );
-
-        if (Array.isArray(saved)) {
-            state.privateMessageHistory = saved.slice(-100);
-
-            for (const message of state.privateMessageHistory) {
-                state.privateMessages.add(String(message.id));
-                renderPrivateMessage(message);
-            }
-        }
-    } catch {
-        showToast('Riwayat chat pribadi tidak dapat dibaca.', true);
+    for (const message of state.privateMessageHistory) {
+        state.privateMessages.add(String(message.id));
+        renderPrivateMessage(message);
     }
 
     if (!state.privateMessageHistory.length) {
@@ -514,14 +519,10 @@ function loadPrivateMessages(userId) {
 function savePrivateMessages() {
     if (!state.selectedPrivateUser) return;
 
-    try {
-        localStorage.setItem(
-            privateConversationKey(state.selectedPrivateUser.id),
-            JSON.stringify(state.privateMessageHistory.slice(-100)),
-        );
-    } catch {
-        showToast('Riwayat chat pribadi tidak dapat disimpan.', true);
-    }
+    state.privateHistoryByUser.set(
+        String(state.selectedPrivateUser.id),
+        state.privateMessageHistory.slice(-100),
+    );
 }
 
 function renderPrivateMessage(message) {
@@ -572,17 +573,16 @@ function addPrivateMessage(message, fromUserId) {
         renderPrivateMessage(message);
         savePrivateMessages();
     } else {
-        try {
-            const key = privateConversationKey(fromUserId);
-            const history = JSON.parse(localStorage.getItem(key) ?? '[]');
-            const next = Array.isArray(history) ? history : [];
+    const userId = String(fromUserId);
+    const history = state.privateHistoryByUser.get(userId) ?? [];
 
-            next.push(message);
-            localStorage.setItem(key, JSON.stringify(next.slice(-100)));
-        } catch {
-            showToast('Pesan masuk, tetapi riwayat lokal gagal disimpan.', true);
-        }
-    }
+    history.push(message);
+
+    state.privateHistoryByUser.set(
+        userId,
+        history.slice(-100),
+    );
+}
 }
 
 function makePrivateChatPeer(user, initiator) {
@@ -1193,19 +1193,26 @@ function closePrivateChatPeer(userId) {
 
     if (peer) {
         peer.channel?.close();
-        peer.fileChannel?.close();
         peer.pc.close();
-
-        state.privateChatPeers.delete(userId);
     }
 
+    state.privateChatPeers.delete(userId);
     state.privateChatCandidates.delete(userId);
+    state.pendingPrivateRequests.delete(userId);
+    state.approvedPrivateUsers.delete(userId);
+
     discardIncomingVoiceNotes('private', userId);
+
+    deletePrivateConversationHistory(userId);
 
     renderPrivateOnlineUsers();
 }
 
 async function startPrivateChatOffer(user) {
+    if (!state.approvedPrivateUsers.has(String(user.id))) {
+        return;
+    }
+
     const peer = makePrivateChatPeer(user, true);
 
     if (!peer.initiator || peer.offering || peer.pc.localDescription) {
@@ -1260,17 +1267,17 @@ async function handlePrivateSignal(message) {
     if (!user) return;
 
     if (signal.scope === 'call') {
-        if (!state.approvedPrivateUsers.has(String(from))) {
-            return;
-        }
+        if (!state.approvedPrivateUsers.has(from)) return;
 
         await handleCallSignal(from, user, signal);
         return;
     }
 
     try {
+        let peer = state.privateChatPeers.get(from);
+
         if (signal.type === 'private-chat-request') {
-            if (state.approvedPrivateUsers.has(String(from))) {
+            if (state.approvedPrivateUsers.has(from)) {
                 await sendPrivateSignal(
                     from,
                     'private-chat-request-accepted',
@@ -1278,48 +1285,49 @@ async function handlePrivateSignal(message) {
                 );
                 return;
             }
-
-            if (state.pendingPrivateRequests.has(String(from))) {
-                return;
-            }
-
-            state.pendingPrivateRequests.set(String(from), user);
 
             const accepted = window.confirm(
-                `${user.name} ingin terhubung melalui chat pribadi. `
-                + 'Apakah kamu menyetujui permintaan ini?',
+                `${user.name} ingin terhubung dengan kamu melalui chat pribadi. Terima permintaan?`,
             );
 
-            state.pendingPrivateRequests.delete(String(from));
-
-            if (accepted) {
-                state.approvedPrivateUsers.add(String(from));
-
-                await sendPrivateSignal(
-                    from,
-                    'private-chat-request-accepted',
-                    {},
-                );
-
-                showToast(`Kamu terhubung dengan ${user.name}.`);
-            } else {
+            if (!accepted) {
                 await sendPrivateSignal(
                     from,
                     'private-chat-request-rejected',
                     {},
                 );
 
-                showToast('Permintaan koneksi ditolak.');
+                return;
             }
 
+            state.approvedPrivateUsers.add(from);
+
+            await sendPrivateSignal(
+                from,
+                'private-chat-request-accepted',
+                {},
+            );
+
+            state.selectedPrivateUser = user;
+
+            showPrivateChatView();
+
+            el('#private-chat-title').textContent = user.name;
+            el('#private-chat-status').textContent =
+                'Permintaan diterima. Menghubungkan...';
+
             renderPrivateOnlineUsers();
+            loadPrivateMessages(user.id);
             return;
         }
 
-        if (signal.type === 'private-chat-request-accepted') {
-            state.approvedPrivateUsers.add(String(from));
+            if (signal.type === 'private-chat-request-accepted') {
+            deletePrivateConversationHistory(from);
+            state.pendingPrivateRequests.delete(from);
+            deletePrivateConversationHistory(from);
+            state.approvedPrivateUsers.add(from);
 
-            if (state.selectedPrivateUser?.id === String(from)) {
+            if (state.selectedPrivateUser?.id === from) {
                 el('#private-chat-status').textContent =
                     'Permintaan diterima. Menghubungkan...';
             }
@@ -1329,22 +1337,19 @@ async function handlePrivateSignal(message) {
         }
 
         if (signal.type === 'private-chat-request-rejected') {
-            state.approvedPrivateUsers.delete(String(from));
+            state.pendingPrivateRequests.delete(from);
+            state.approvedPrivateUsers.delete(from);
 
-            if (state.selectedPrivateUser?.id === String(from)) {
+            if (state.selectedPrivateUser?.id === from) {
                 el('#private-chat-status').textContent =
                     'Permintaan koneksi ditolak.';
             }
 
-            showToast(`${user.name} menolak permintaan koneksi.`);
+            showToast(`${user.name} menolak permintaan koneksi.`, true);
             return;
         }
 
-        if (!state.approvedPrivateUsers.has(String(from))) {
-            return;
-        }
-
-        let peer = state.privateChatPeers.get(String(from));
+        if (!state.approvedPrivateUsers.has(from)) return;
 
         if (signal.type === 'private-chat-offer') {
             if (peer?.pc.remoteDescription) return;
@@ -1360,6 +1365,7 @@ async function handlePrivateSignal(message) {
             await drainPrivateChatCandidates(from, peer);
 
             const answer = await peer.pc.createAnswer();
+
             await peer.pc.setLocalDescription(answer);
 
             await sendPrivateSignal(from, 'private-chat-answer', {
@@ -1380,9 +1386,7 @@ async function handlePrivateSignal(message) {
             }
 
         } else if (signal.type === 'private-chat-answer') {
-            if (!peer?.initiator || peer.pc.remoteDescription) {
-                return;
-            }
+            if (!peer?.initiator || peer.pc.remoteDescription) return;
 
             await peer.pc.setRemoteDescription(
                 signal.payload.description,
@@ -1397,18 +1401,15 @@ async function handlePrivateSignal(message) {
 
             if (!peer || !peer.pc.remoteDescription) {
                 const candidates =
-                    state.privateChatCandidates.get(String(from)) ?? [];
+                    state.privateChatCandidates.get(from) ?? [];
 
                 candidates.push(candidate);
-
-                state.privateChatCandidates.set(
-                    String(from),
-                    candidates,
-                );
+                state.privateChatCandidates.set(from, candidates);
             } else {
                 await peer.pc.addIceCandidate(candidate);
             }
         }
+
     } catch (error) {
         closePrivateChatPeer(from);
 
@@ -1780,28 +1781,30 @@ function sendVoiceNoteFrames(channel, message, bytes) {
 }
 
 function storeOwnPrivateMessage(message, userId) {
-    if (state.selectedPrivateUser?.id === String(userId)) {
+    userId = String(userId);
+
+    if (state.selectedPrivateUser?.id === userId) {
         if (state.privateMessages.has(message.id)) return;
 
         state.privateMessages.add(message.id);
         state.privateMessageHistory.push(message);
-        state.privateMessageHistory = state.privateMessageHistory.slice(-100);
+
+        state.privateMessageHistory =
+            state.privateMessageHistory.slice(-100);
 
         renderPrivateMessage(message);
         savePrivateMessages();
         return;
     }
 
-    try {
-        const key = privateConversationKey(userId);
-        const history = JSON.parse(localStorage.getItem(key) ?? '[]');
-        const next = Array.isArray(history) ? history : [];
+    const history = state.privateHistoryByUser.get(userId) ?? [];
 
-        next.push(message);
-        localStorage.setItem(key, JSON.stringify(next.slice(-100)));
-    } catch {
-        showToast('Voice note terkirim, tetapi riwayat lokal gagal disimpan.', true);
-    }
+    history.push(message);
+
+    state.privateHistoryByUser.set(
+        userId,
+        history.slice(-100),
+    );
 }
 
 function isValidVoiceNoteMessage(message, fromUserId) {

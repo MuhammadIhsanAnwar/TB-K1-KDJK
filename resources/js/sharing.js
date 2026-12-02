@@ -348,6 +348,8 @@ function resetPrivateSession(userId, callEndedMessage) {
     }
 }
 
+}
+
 function renderPrivateOnlineUsers() {
     const list = el('#private-online-users');
     const count = el('#private-online-count');

@@ -345,6 +345,7 @@ function resetPrivateSession(userId, callEndedMessage) {
 
     if (state.voiceRecorder?.targetUserId === userId) {
         void finishVoiceRecording(false);
+    }
 }
 
 function renderPrivateOnlineUsers() {

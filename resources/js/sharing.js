@@ -4385,6 +4385,7 @@ async function handleUsernameSubmit(event) {
     if (state.privateChannel) {
         try {
             await state.privateChannel.presence.update({
+                name,
         } catch {
             privateUpdateFailed = true;
         }

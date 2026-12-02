@@ -310,6 +310,8 @@ function handlePrivatePresence(member) {
                 el('#private-chat-status').textContent =
                     'Pengguna memuat ulang halaman. Pilih lagi untuk meminta koneksi baru.';
             }
+        }
+
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

@@ -341,6 +341,8 @@ function resetPrivateSession(userId, callEndedMessage) {
 
     if (state.call?.peerId === userId) {
         endCall(callEndedMessage, false);
+    }
+
 }
 
 function renderPrivateOnlineUsers() {

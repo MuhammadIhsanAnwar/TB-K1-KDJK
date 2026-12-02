@@ -352,6 +352,7 @@ function purgeLegacyPrivateHistory() {
     try {
         for (const key of Object.keys(window.localStorage)) {
             if (key.startsWith(LEGACY_PRIVATE_HISTORY_PREFIX)) {
+                window.localStorage.removeItem(key);
 }
 
 function renderPrivateOnlineUsers() {

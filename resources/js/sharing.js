@@ -515,14 +515,6 @@ async function selectPrivateUser(user) {
     }
 }
 
-function privateConversationKey(userId) {
-    return `sharing-private-chat:${[
-        String(state.user.id),
-        String(userId),
-    ].sort().join(':')}`;
-}
-
-
 function deletePrivateConversationHistory(userId) {
     userId = String(userId);
 

@@ -290,6 +290,7 @@ function handlePrivatePresence(member) {
             && memberSession !== known.session
         ) return;
 
+        const leavingName = known?.name ?? 'Pengguna';
 
         state.privateOnlineUsers.delete(userId);
 

@@ -283,6 +283,7 @@ function handlePrivatePresence(member) {
         || identity.fingerprint !== state.privateNetworkFingerprint
     ) {
         // Leave dari tab lama bisa datang setelah tab barunya masuk; abaikan supaya
+        // pengguna yang sedang online tidak hilang dari daftar.
 
         state.privateOnlineUsers.delete(userId);
 

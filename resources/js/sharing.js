@@ -355,6 +355,7 @@ function purgeLegacyPrivateHistory() {
                 window.localStorage.removeItem(key);
             }
         }
+    } catch {
 }
 
 function renderPrivateOnlineUsers() {

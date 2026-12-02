@@ -324,6 +324,8 @@ function handlePrivatePresence(member) {
 }
 
 function resetPrivateSession(userId, callEndedMessage) {
+    userId = String(userId);
+
 }
 
 function renderPrivateOnlineUsers() {

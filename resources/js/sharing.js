@@ -284,6 +284,7 @@ function handlePrivatePresence(member) {
     ) {
         // Leave dari tab lama bisa datang setelah tab barunya masuk; abaikan supaya
         // pengguna yang sedang online tidak hilang dari daftar.
+        if (
 
         state.privateOnlineUsers.delete(userId);
 

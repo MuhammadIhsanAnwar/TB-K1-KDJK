@@ -300,6 +300,7 @@ function handlePrivatePresence(member) {
             el('#private-chat-panel').hidden = true;
         }
     } else {
+        if (known?.session && memberSession && memberSession !== known.session) {
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

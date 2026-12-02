@@ -2092,6 +2092,7 @@ function sendCallSignal(call, type, payload = {}) {
     return state.privateChannel.publish('signal', {
         scope: 'call',
         to: String(call.peerId),
+        session: PRIVATE_SESSION_ID,
         type,
         payload: { ...payload, callId: call.id },
     });

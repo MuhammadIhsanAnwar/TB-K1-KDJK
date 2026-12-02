@@ -329,6 +329,8 @@ function resetPrivateSession(userId, callEndedMessage) {
     closePrivateChatPeer(userId);
 
     for (const [transferId, transfer] of state.privateFileTransfers) {
+        if (transfer.senderId !== userId && transfer.receiverId !== userId) continue;
+
 }
 
 function renderPrivateOnlineUsers() {

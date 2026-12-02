@@ -293,21 +293,7 @@ function handlePrivatePresence(member) {
         const leavingName = known?.name ?? 'Pengguna';
 
         state.privateOnlineUsers.delete(userId);
-
-        state.approvedPrivateUsers.delete(String(userId));
-        state.pendingPrivateRequests.delete(String(userId));
-        state.privateChatCandidates.delete(String(userId));
-
-        closePrivateChatPeer(userId);
-        deletePrivateConversationHistory(userId);
-
-        if (state.call?.peerId === userId) {
-            endCall(`${leavingName ?? 'Pengguna'} terputus. Panggilan berakhir.`, false);
-        }
-
-        if (state.voiceRecorder?.targetUserId === userId) {
-            void finishVoiceRecording(false);
-        }
+        resetPrivateSession(userId, `${leavingName} terputus. Panggilan berakhir.`);
 
         if (state.selectedPrivateUser?.id === userId) {
             state.selectedPrivateUser = null;

@@ -350,6 +350,7 @@ function resetPrivateSession(userId, callEndedMessage) {
 
 function purgeLegacyPrivateHistory() {
     try {
+        for (const key of Object.keys(window.localStorage)) {
 }
 
 function renderPrivateOnlineUsers() {

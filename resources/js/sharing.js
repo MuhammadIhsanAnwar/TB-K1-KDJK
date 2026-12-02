@@ -331,6 +331,7 @@ function resetPrivateSession(userId, callEndedMessage) {
     for (const [transferId, transfer] of state.privateFileTransfers) {
         if (transfer.senderId !== userId && transfer.receiverId !== userId) continue;
 
+        if (transfer.downloadUrl) URL.revokeObjectURL(transfer.downloadUrl);
 }
 
 function renderPrivateOnlineUsers() {

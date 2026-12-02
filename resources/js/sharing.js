@@ -303,6 +303,7 @@ function handlePrivatePresence(member) {
         if (known?.session && memberSession && memberSession !== known.session) {
             resetPrivateSession(
                 userId,
+                `${known.name} memuat ulang halaman. Panggilan berakhir.`,
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

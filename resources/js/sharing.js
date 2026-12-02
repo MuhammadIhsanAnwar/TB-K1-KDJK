@@ -307,6 +307,7 @@ function handlePrivatePresence(member) {
             );
 
             if (state.selectedPrivateUser?.id === userId) {
+                el('#private-chat-status').textContent =
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

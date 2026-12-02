@@ -1290,6 +1290,7 @@ async function sendPrivateSignal(to, type, payload) {
         scope: 'private-chat',
         to: String(to),
         session: PRIVATE_SESSION_ID,
+        to_session: state.privateOnlineUsers.get(String(to))?.session ?? null,
         type,
         payload,
     });

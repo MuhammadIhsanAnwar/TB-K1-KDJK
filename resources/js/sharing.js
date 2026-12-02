@@ -286,6 +286,7 @@ function handlePrivatePresence(member) {
         // pengguna yang sedang online tidak hilang dari daftar.
         if (
             member.action === 'leave'
+            && known?.session
 
         state.privateOnlineUsers.delete(userId);
 

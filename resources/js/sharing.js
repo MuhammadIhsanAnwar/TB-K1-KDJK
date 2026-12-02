@@ -274,6 +274,7 @@ function handlePrivatePresence(member) {
     if (userId === String(state.user.id)) return;
 
     const known = state.privateOnlineUsers.get(userId);
+    const memberSession = typeof member.data?.session === 'string'
     if (
         member.action === 'leave'
         || identity.fingerprint !== state.privateNetworkFingerprint

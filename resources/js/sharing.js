@@ -253,6 +253,7 @@ async function connectPrivateNetwork(fingerprint) {
 
     await channel.presence.enter({
         name: state.user.name,
+        session: PRIVATE_SESSION_ID,
     });
 
     const updatedMembers = await channel.presence.get();

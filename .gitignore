@@ -2,3 +2,4 @@
 # localhost pengunjung dan situs tampil tanpa tampilan sama sekali.
 /public/hot
 /public/fonts-manifest.dev.json
+/node_modules/.vite/

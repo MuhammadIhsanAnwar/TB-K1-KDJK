@@ -349,6 +349,7 @@ function resetPrivateSession(userId, callEndedMessage) {
 }
 
 function purgeLegacyPrivateHistory() {
+    try {
 }
 
 function renderPrivateOnlineUsers() {

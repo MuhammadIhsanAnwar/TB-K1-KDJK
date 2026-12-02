@@ -301,6 +301,7 @@ function handlePrivatePresence(member) {
         }
     } else {
         if (known?.session && memberSession && memberSession !== known.session) {
+            resetPrivateSession(
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

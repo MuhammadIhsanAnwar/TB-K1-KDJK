@@ -316,6 +316,7 @@ function handlePrivatePresence(member) {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,
             ipAddress: identity.ipAddress,
+            session: memberSession ?? known?.session ?? null,
         });
     }
 

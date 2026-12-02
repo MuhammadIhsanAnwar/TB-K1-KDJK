@@ -335,6 +335,7 @@ function resetPrivateSession(userId, callEndedMessage) {
         state.privateFileTransfers.delete(transferId);
     }
 
+    if (state.selectedPrivateUser?.id === userId) {
 }
 
 function renderPrivateOnlineUsers() {

@@ -323,6 +323,7 @@ function handlePrivatePresence(member) {
     renderPrivateOnlineUsers();
 }
 
+function resetPrivateSession(userId, callEndedMessage) {
 }
 
 function renderPrivateOnlineUsers() {

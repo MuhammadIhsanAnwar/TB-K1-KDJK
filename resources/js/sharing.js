@@ -306,6 +306,7 @@ function handlePrivatePresence(member) {
                 `${known.name} memuat ulang halaman. Panggilan berakhir.`,
             );
 
+            if (state.selectedPrivateUser?.id === userId) {
         state.privateOnlineUsers.set(userId, {
             id: userId,
             name: member.data?.name || `Pengguna ${userId}`,

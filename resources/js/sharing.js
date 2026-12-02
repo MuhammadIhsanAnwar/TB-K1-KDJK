@@ -1315,6 +1315,8 @@ async function handlePrivateSignal(message) {
 
     if (!user) return;
 
+    // Sinyal dari tab lama pengguna ini (sebelum refresh) tidak boleh menyambung ulang
+
     if (signal.scope === 'call') {
         if (!state.approvedPrivateUsers.has(from)) return;
 

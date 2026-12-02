@@ -1308,6 +1308,7 @@ async function handlePrivateSignal(message) {
         || identity.fingerprint !== state.privateNetworkFingerprint
         || signal.to !== String(state.user.id)
         || from === String(state.user.id)
+        || (signal.to_session && signal.to_session !== PRIVATE_SESSION_ID)
     ) return;
 
     const user = state.privateOnlineUsers.get(from);

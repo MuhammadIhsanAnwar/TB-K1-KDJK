@@ -1,3 +1,4 @@
 # File dari `npm run dev`. Kalau ikut ke hosting, Laravel memuat CSS/JS dari
 # localhost pengunjung dan situs tampil tanpa tampilan sama sekali.
 /public/hot
+/public/fonts-manifest.dev.json

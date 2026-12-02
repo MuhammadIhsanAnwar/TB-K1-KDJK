@@ -356,6 +356,7 @@ function purgeLegacyPrivateHistory() {
             }
         }
     } catch {
+        // Penyimpanan lokal tidak tersedia, jadi tidak ada riwayat lama yang perlu dihapus.
 }
 
 function renderPrivateOnlineUsers() {

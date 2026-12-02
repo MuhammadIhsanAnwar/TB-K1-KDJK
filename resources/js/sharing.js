@@ -339,6 +339,7 @@ function resetPrivateSession(userId, callEndedMessage) {
         renderPrivateFileTransfers();
     }
 
+    if (state.call?.peerId === userId) {
 }
 
 function renderPrivateOnlineUsers() {

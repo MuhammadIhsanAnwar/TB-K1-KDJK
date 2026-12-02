@@ -119,6 +119,7 @@ const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 // ID pengguna tetap sama setelah refresh, jadi tiap pemuatan halaman butuh ID sesi
 // sendiri agar lawan bicara tahu koneksi dan riwayat lama sudah tidak berlaku.
 const PRIVATE_SESSION_ID = crypto.randomUUID();
+const LEGACY_PRIVATE_HISTORY_PREFIX = 'sharing-private-chat:';
 const MAX_VOICE_NOTE_SECONDS = 120;
 const MIN_VOICE_NOTE_SECONDS = 1;
 const MAX_VOICE_NOTE_SIZE = 3 * 1024 * 1024;

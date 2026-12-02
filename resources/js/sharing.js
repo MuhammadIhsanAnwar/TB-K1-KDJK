@@ -287,6 +287,7 @@ function handlePrivatePresence(member) {
         if (
             member.action === 'leave'
             && known?.session
+            && memberSession !== known.session
 
         state.privateOnlineUsers.delete(userId);
 

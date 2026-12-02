@@ -2093,6 +2093,7 @@ function sendCallSignal(call, type, payload = {}) {
         scope: 'call',
         to: String(call.peerId),
         session: PRIVATE_SESSION_ID,
+        to_session: state.privateOnlineUsers.get(String(call.peerId))?.session ?? null,
         type,
         payload: { ...payload, callId: call.id },
     });

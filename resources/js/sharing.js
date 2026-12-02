@@ -2660,6 +2660,7 @@ function showToast(message, isError = false) {
 }
 
 function initializeApp() {
+    purgeLegacyPrivateHistory();
     el('#top-user').textContent = state.user.name;
     if (!localStorageAvailable) {
         showToast('Penyimpanan lokal browser tidak tersedia; identitas dan room terakhir tidak tersimpan.', true);

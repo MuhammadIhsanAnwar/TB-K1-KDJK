@@ -1289,6 +1289,7 @@ async function sendPrivateSignal(to, type, payload) {
     return state.privateChannel.publish('signal', {
         scope: 'private-chat',
         to: String(to),
+        session: PRIVATE_SESSION_ID,
         type,
         payload,
     });

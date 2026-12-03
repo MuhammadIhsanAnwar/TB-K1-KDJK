@@ -2849,21 +2849,12 @@ h1, h2, h3 {
 
 .camera-stage-full .camera-preview,
 .camera-stage-full .camera-snapshot,
-.camera-stage-full .camera-preview.is-mirrored {
-    transform: scaleX(-1);
-}
-
-.camera-side-btn.is-active {
-    color: #fff;
-    border-color: transparent;
-    background: var(--soft-accent);
-}
-
 .camera-stage-full .camera-video-playback {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
+    transform: none;
 }
 
 .camera-stage-full .camera-preview.is-mirrored {

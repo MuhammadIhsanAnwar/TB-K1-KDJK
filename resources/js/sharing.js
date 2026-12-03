@@ -710,7 +710,12 @@ function bindPrivateChatChannel(userId, channel) {
         }
 
        if (frame.type === 'private.chat.message') {
+            setPrivatePeerTyping(String(userId), false);
             addPrivateMessage(frame.message, String(userId));
+        }
+
+        if (frame.type === 'private.chat.typing') {
+            setPrivatePeerTyping(String(userId), Boolean(frame.isTyping));
         }
 
         if (frame.type?.startsWith('voice.')) {
@@ -1346,9 +1351,10 @@ async function handlePrivateSignal(message) {
                 return;
             }
 
-            const accepted = window.confirm(
-                `${user.name} ingin terhubung dengan kamu melalui chat pribadi. Terima permintaan?`,
-            );
+            const accepted = await showAppConfirm({
+                title: 'Permintaan Chat Pribadi',
+                message: `${user.name} ingin terhubung dengan kamu melalui chat pribadi.`,
+            });
 
             if (!accepted) {
                 await sendPrivateSignal(
@@ -1535,6 +1541,8 @@ async function sendPrivateChat(event) {
         }
 
         input.value = '';
+        syncChatActionButton('private');
+        notifyPrivateTyping(false);
     } catch (error) {
         showToast(`Pesan pribadi gagal dikirim: ${error.message}`, true);
     }
@@ -3308,7 +3316,13 @@ async function handlePeerMessage(fromUserId, rawData) {
             || typeof message.body !== 'string'
             || message.body.length > 2000
         ) return;
+        setRoomPeerTyping(fromUserId, false);
         addChatMessage(message);
+        return;
+    }
+
+    if (frame.type === 'chat.typing') {
+        setRoomPeerTyping(fromUserId, Boolean(frame.isTyping));
         return;
     }
 
@@ -3540,6 +3554,8 @@ async function flushPendingChatMessage() {
         state.pendingChatMessage = null;
         if (el('#chat-input').value.trim() === pending.body) {
             el('#chat-input').value = '';
+            syncChatActionButton('room');
+            notifyRoomTyping(false);
         }
         return true;
     } catch (error) {
@@ -4473,6 +4489,7 @@ function bindEvents() {
     if (roomNameInput) {
         roomNameInput.value = suggestedRoomName();
     }
+    bindChatInputBehaviors();
     el('#create-room-form').addEventListener('submit', (event) => void createRoom(event));
     el('#join-room-form').addEventListener('submit', (event) => {
         event.preventDefault();
@@ -4830,6 +4847,248 @@ function bindCameraDialog() {
         } else {
             handleRoomFilePicked(file);
         }
+    });
+}
+
+const typingState = {
+    roomLocalTimer: null,
+    roomLastSent: 0,
+    privateLocalTimer: null,
+    privateLastSent: 0,
+    roomTypers: new Map(),
+    privateTypers: new Map(),
+};
+
+function syncChatActionButton(context) {
+    const isPrivate = context === 'private';
+    const input = el(isPrivate ? '#private-chat-input' : '#chat-input');
+    const voiceBtn = el(isPrivate ? '#private-voice-button' : '#room-voice-button');
+    const sendBtn = el(isPrivate ? '#private-send-button' : '#room-send-button');
+    if (!input || !voiceBtn || !sendBtn) return;
+
+    const hasText = input.value.trim().length > 0;
+    voiceBtn.hidden = hasText;
+    sendBtn.hidden = !hasText;
+}
+
+function sendRoomTypingSignal(isTyping) {
+    if (!state.room) return;
+    const payload = JSON.stringify({ type: 'chat.typing', isTyping });
+    for (const [userId, peer] of state.chatPeers.entries()) {
+        if (userId !== String(state.user.id) && peer?.channel?.readyState === 'open') {
+            try {
+                peer.channel.send(payload);
+            } catch {
+                // Abaikan jika channel sedang tutup.
+            }
+        }
+    }
+}
+
+function notifyRoomTyping(isTyping) {
+    clearTimeout(typingState.roomLocalTimer);
+    if (!isTyping) {
+        typingState.roomLastSent = 0;
+        sendRoomTypingSignal(false);
+        return;
+    }
+
+    const now = Date.now();
+    if (now - typingState.roomLastSent > 1400) {
+        typingState.roomLastSent = now;
+        sendRoomTypingSignal(true);
+    }
+
+    typingState.roomLocalTimer = setTimeout(() => {
+        typingState.roomLastSent = 0;
+        sendRoomTypingSignal(false);
+    }, 2500);
+}
+
+function sendPrivateTypingSignal(isTyping) {
+    const user = state.selectedPrivateUser;
+    if (!user) return;
+    const peer = state.privateChatPeers.get(String(user.id));
+    if (peer?.channel?.readyState !== 'open') return;
+    try {
+        peer.channel.send(JSON.stringify({ type: 'private.chat.typing', isTyping }));
+    } catch {
+        // Abaikan jika channel sedang tutup.
+    }
+}
+
+function notifyPrivateTyping(isTyping) {
+    clearTimeout(typingState.privateLocalTimer);
+    if (!isTyping) {
+        typingState.privateLastSent = 0;
+        sendPrivateTypingSignal(false);
+        return;
+    }
+
+    const now = Date.now();
+    if (now - typingState.privateLastSent > 1400) {
+        typingState.privateLastSent = now;
+        sendPrivateTypingSignal(true);
+    }
+
+    typingState.privateLocalTimer = setTimeout(() => {
+        typingState.privateLastSent = 0;
+        sendPrivateTypingSignal(false);
+    }, 2500);
+}
+
+function setRoomPeerTyping(userId, isTyping) {
+    const id = String(userId);
+    const existing = typingState.roomTypers.get(id);
+    if (existing?.timer) clearTimeout(existing.timer);
+
+    if (!isTyping) {
+        typingState.roomTypers.delete(id);
+        renderRoomTypingIndicator();
+        return;
+    }
+
+    const user = state.onlineUsers.get(id);
+    const name = user?.name || 'Seseorang';
+    const timer = setTimeout(() => {
+        typingState.roomTypers.delete(id);
+        renderRoomTypingIndicator();
+    }, 4000);
+
+    typingState.roomTypers.set(id, { name, timer });
+    renderRoomTypingIndicator();
+}
+
+function renderRoomTypingIndicator() {
+    const box = el('#room-typing-indicator');
+    if (!box) return;
+    const names = [...typingState.roomTypers.values()].map((entry) => entry.name);
+    if (!names.length) {
+        box.hidden = true;
+        return;
+    }
+
+    const label = box.querySelector('.typing-label');
+    if (label) {
+        label.textContent = names.length === 1
+            ? `${names[0]} sedang mengetik...`
+            : `${names.length} orang sedang mengetik...`;
+    }
+    box.hidden = false;
+}
+
+function setPrivatePeerTyping(userId, isTyping) {
+    const id = String(userId);
+    const existing = typingState.privateTypers.get(id);
+    if (existing?.timer) clearTimeout(existing.timer);
+
+    if (!isTyping) {
+        typingState.privateTypers.delete(id);
+        renderPrivateTypingIndicator();
+        return;
+    }
+
+    const user = state.privateOnlineUsers.get(id);
+    const name = user?.name || state.selectedPrivateUser?.name || 'Pengguna';
+    const timer = setTimeout(() => {
+        typingState.privateTypers.delete(id);
+        renderPrivateTypingIndicator();
+    }, 4000);
+
+    typingState.privateTypers.set(id, { name, timer });
+    renderPrivateTypingIndicator();
+}
+
+function renderPrivateTypingIndicator() {
+    const box = el('#private-typing-indicator');
+    if (!box) return;
+    const selectedId = state.selectedPrivateUser ? String(state.selectedPrivateUser.id) : null;
+    const entry = selectedId ? typingState.privateTypers.get(selectedId) : null;
+
+    if (!entry) {
+        box.hidden = true;
+        return;
+    }
+
+    const label = box.querySelector('.typing-label');
+    if (label) {
+        label.textContent = `${entry.name} sedang mengetik...`;
+    }
+    box.hidden = false;
+}
+
+function bindChatInputBehaviors() {
+    const roomInput = el('#chat-input');
+    if (roomInput) {
+        roomInput.addEventListener('input', () => {
+            syncChatActionButton('room');
+            notifyRoomTyping(roomInput.value.trim().length > 0);
+        });
+        syncChatActionButton('room');
+    }
+
+    const privateInput = el('#private-chat-input');
+    if (privateInput) {
+        privateInput.addEventListener('input', () => {
+            syncChatActionButton('private');
+            notifyPrivateTyping(privateInput.value.trim().length > 0);
+        });
+        syncChatActionButton('private');
+    }
+}
+
+let activeConfirmResolver = null;
+
+function showAppConfirm({ title = 'Konfirmasi', message = '' }) {
+    const dialog = el('#app-confirm-dialog');
+    if (!dialog) {
+        return Promise.resolve(false);
+    }
+
+    if (activeConfirmResolver) {
+        activeConfirmResolver(false);
+        activeConfirmResolver = null;
+    }
+
+    const titleEl = el('#app-confirm-title');
+    const messageEl = el('#app-confirm-message');
+    const acceptBtn = el('#app-confirm-accept');
+    const rejectBtn = el('#app-confirm-reject');
+
+    if (titleEl) titleEl.textContent = title;
+    if (messageEl) messageEl.textContent = message;
+
+    return new Promise((resolve) => {
+        activeConfirmResolver = resolve;
+
+        const finish = (result) => {
+            if (activeConfirmResolver !== resolve) return;
+            activeConfirmResolver = null;
+            acceptBtn?.removeEventListener('click', onAccept);
+            rejectBtn?.removeEventListener('click', onReject);
+            dialog.removeEventListener('cancel', onCancel);
+            dialog.removeEventListener('click', onBackdrop);
+            if (dialog.open) dialog.close();
+            resolve(result);
+        };
+
+        const onAccept = () => finish(true);
+        const onReject = () => finish(false);
+        const onCancel = (event) => {
+            event.preventDefault();
+            finish(false);
+        };
+        const onBackdrop = (event) => {
+            if (event.target === dialog) finish(false);
+        };
+
+        acceptBtn?.addEventListener('click', onAccept);
+        rejectBtn?.addEventListener('click', onReject);
+        dialog.addEventListener('cancel', onCancel);
+        dialog.addEventListener('click', onBackdrop);
+
+        if (!dialog.open) dialog.showModal();
+        acceptBtn?.focus();
     });
 }
 

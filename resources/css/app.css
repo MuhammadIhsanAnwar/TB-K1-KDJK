@@ -2283,6 +2283,176 @@ h1, h2, h3 {
     margin-top: 14px;
 }
 
+/* --- Tombol kirim dinamis (SVG) --- */
+.send-button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    animation: action-pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.send-button svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.voice-button {
+    animation: action-pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes action-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.84);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* --- Indikator sedang mengetik (animasi WhatsApp) --- */
+.typing-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    align-self: flex-start;
+    margin-top: 8px;
+    padding: 7px 13px;
+    border: 1px solid var(--soft-border);
+    border-radius: var(--radius-pill);
+    color: var(--soft-ink-2);
+    background: var(--soft-surface-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    animation: action-pop 0.18s ease;
+}
+
+.typing-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.typing-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--soft-accent);
+    animation: typing-bounce 1.25s infinite ease-in-out;
+}
+
+.typing-dots span:nth-child(2) {
+    animation-delay: 0.16s;
+}
+
+.typing-dots span:nth-child(3) {
+    animation-delay: 0.32s;
+}
+
+@keyframes typing-bounce {
+    0%, 60%, 100% {
+        transform: translateY(0);
+        opacity: 0.45;
+    }
+    30% {
+        transform: translateY(-5px);
+        opacity: 1;
+    }
+}
+
+/* --- Alert kustom aplikasi (tengah layar, ikut tema terang/gelap) --- */
+.app-confirm-dialog {
+    margin: auto;
+    width: min(92vw, 390px);
+    border: 1px solid var(--soft-border);
+    border-radius: 24px;
+    background: var(--soft-surface);
+    color: var(--soft-ink);
+    box-shadow: var(--soft-shadow-lg);
+}
+
+.app-confirm-dialog[open] {
+    animation: confirm-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes confirm-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.94) translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+.app-confirm-card {
+    padding: 32px 28px 28px;
+    text-align: center;
+    background: var(--soft-surface);
+}
+
+.app-confirm-icon {
+    width: 64px;
+    height: 64px;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 18px;
+    border-radius: 50%;
+    color: var(--soft-accent);
+    background: var(--soft-accent-soft);
+}
+
+.app-confirm-icon svg {
+    width: 28px;
+    height: 28px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.app-confirm-card h2 {
+    margin: 0 0 10px;
+    color: var(--soft-ink);
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.app-confirm-card p {
+    margin: 0 0 24px;
+    color: var(--soft-ink-2);
+    font-size: 13.5px;
+    line-height: 1.55;
+}
+
+.app-confirm-actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.app-confirm-actions .button {
+    flex: 1;
+    min-height: 42px;
+    border-radius: 12px;
+    font-size: 13.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .typing-dots span {
+        animation: none;
+    }
+}
+
 /* --- Responsif --- */
 @media (max-width: 760px) {
     .topbar { height: 62px; }

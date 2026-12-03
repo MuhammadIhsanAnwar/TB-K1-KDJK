@@ -270,6 +270,11 @@
                                         </div>
                                     </div>
 
+                                    <div id="room-typing-indicator" class="typing-indicator" aria-live="polite" hidden>
+                                        <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                                        <span class="typing-label"></span>
+                                    </div>
+
                                     <p class="chat-local-note">
                                         Pesan dikirim P2P. Riwayat hanya tersimpan lokal di browser ini.
                                     </p>
@@ -342,11 +347,13 @@
                                             <button id="room-voice-send" class="button button-primary button-small" type="button">Kirim</button>
                                         </div>
                                         <button
+                                            id="room-send-button"
                                             class="send-button"
                                             type="submit"
                                             aria-label="Kirim pesan"
+                                            hidden
                                         >
-                                            ↑
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                                         </button>
                                     </form>
                                 </div>
@@ -410,6 +417,11 @@
                                 <div class="chat-empty">
                                     Belum ada pesan pribadi. Mulai percakapan.
                                 </div>
+                            </div>
+
+                            <div id="private-typing-indicator" class="typing-indicator" aria-live="polite" hidden>
+                                <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                                <span class="typing-label"></span>
                             </div>
 
                             <p class="chat-local-note">
@@ -501,11 +513,13 @@
                                 </div>
 
                                 <button
+                                    id="private-send-button"
                                     class="send-button"
                                     type="submit"
                                     aria-label="Kirim pesan pribadi"
+                                    hidden
                                 >
-                                    ↑
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                                 </button>
                             </form>
                         </section>
@@ -768,6 +782,20 @@
                 <button id="camera-send" class="button button-primary" type="button" hidden>
                     Kirim foto
                 </button>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="app-confirm-dialog" class="qr-dialog app-confirm-dialog" aria-labelledby="app-confirm-title" aria-describedby="app-confirm-message">
+        <div class="qr-dialog-card app-confirm-card">
+            <div class="app-confirm-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <h2 id="app-confirm-title">Permintaan Chat Pribadi</h2>
+            <p id="app-confirm-message"></p>
+            <div class="app-confirm-actions">
+                <button id="app-confirm-reject" class="button button-outline" type="button">Tidak</button>
+                <button id="app-confirm-accept" class="button button-primary" type="button">Terima</button>
             </div>
         </div>
     </dialog>

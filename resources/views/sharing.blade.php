@@ -634,6 +634,17 @@
                                     >
                                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
                                     </button>
+
+                                    <button
+                                        id="camera-mirror"
+                                        class="camera-side-btn"
+                                        type="button"
+                                        aria-pressed="false"
+                                        aria-label="Balik horizontal (mirror)"
+                                        title="Balik horizontal (mirror)"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18"/><path d="m8 7-5 5 5 5V7Z"/><path d="m16 7 5 5-5 5V7Z"/></svg>
+                                    </button>
                                 </div>
 
                                 <div id="camera-review-controls" class="camera-review-controls" hidden>

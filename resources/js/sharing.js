@@ -4824,6 +4824,7 @@ const cameraState = {
     facingMode: 'environment',
     target: 'room',
     mode: 'photo',
+    mirrored: false,
     capturedFile: null,
     mediaRecorder: null,
     recordedChunks: [],
@@ -4962,6 +4963,7 @@ function resetCameraPreviewUi() {
         actionBtn.title = cameraState.mode === 'video' ? 'Rekam video' : 'Ambil foto';
     }
     if (el('#camera-switch')) el('#camera-switch').hidden = false;
+    if (el('#camera-mirror')) el('#camera-mirror').hidden = false;
     if (el('#camera-review-controls')) el('#camera-review-controls').hidden = true;
     const modeSwitch = el('.camera-mode-switch');
     if (modeSwitch) modeSwitch.hidden = false;
@@ -5069,6 +5071,8 @@ async function openCameraDialog(target) {
 function showCameraReviewState() {
     if (el('#camera-action-button')) el('#camera-action-button').hidden = true;
     if (el('#camera-switch')) el('#camera-switch').hidden = true;
+    if (el('#camera-mirror')) el('#camera-mirror').hidden = true;
+    if (el('#camera-mirror')) el('#camera-mirror').hidden = true;
     if (el('#camera-review-controls')) el('#camera-review-controls').hidden = false;
     const modeSwitch = el('.camera-mode-switch');
     if (modeSwitch) modeSwitch.hidden = true;
@@ -5086,6 +5090,10 @@ function captureCameraPhoto() {
     canvas.width = preview.videoWidth;
     canvas.height = preview.videoHeight;
     const ctx = canvas.getContext('2d');
+    if (cameraState.mirrored) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+    }
     ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
 
     canvas.toBlob((blob) => {
@@ -5176,6 +5184,7 @@ function startCameraVideoRecording() {
     if (el('#camera-rec-timer')) el('#camera-rec-timer').textContent = '0:00';
     if (el('#camera-rec-badge')) el('#camera-rec-badge').hidden = false;
     if (el('#camera-switch')) el('#camera-switch').hidden = true;
+    if (el('#camera-mirror')) el('#camera-mirror').hidden = true;
     const modeSwitch = el('.camera-mode-switch');
     if (modeSwitch) modeSwitch.hidden = true;
 
@@ -5212,6 +5221,16 @@ function bindCameraDialog() {
     el('#camera-switch')?.addEventListener('click', () => {
         cameraState.facingMode = cameraState.facingMode === 'environment' ? 'user' : 'environment';
         void startCameraStream();
+    });
+
+    el('#camera-mirror')?.addEventListener('click', () => {
+        cameraState.mirrored = !cameraState.mirrored;
+        el('#camera-preview')?.classList.toggle('is-mirrored', cameraState.mirrored);
+        const mirrorBtn = el('#camera-mirror');
+        if (mirrorBtn) {
+            mirrorBtn.classList.toggle('is-active', cameraState.mirrored);
+            mirrorBtn.setAttribute('aria-pressed', String(cameraState.mirrored));
+        }
     });
 
     el('#camera-action-button')?.addEventListener('click', () => {

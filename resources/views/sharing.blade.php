@@ -127,7 +127,7 @@
                                     type="text"
                                     maxlength="45"
                                     autocomplete="off"
-                                    placeholder="Masukkan kode room 12 karakter"
+                                    placeholder="Masukkan Kode Room (12 karakter)"
                                     required
                                 >
                                 <button class="button button-outline button-small" type="submit">
@@ -165,8 +165,8 @@
                             <span class="eyebrow">BELUM ADA ROOM AKTIF</span>
                             <h2>Siap berbagi?</h2>
                             <p>
-                                Buat sesi atau gabung dengan kode undangan untuk mengirim
-                                pesan dan file antar-browser.
+                                Buat room atau gabung dengan kode undangan untuk mengirim
+                                pesan dan file antaruser.
                             </p>
                         </div>
 
@@ -383,7 +383,7 @@
                                         CHAT PRIBADI · SATU IP PUBLIK
                                     </span>
                                     <h2 id="private-chat-title">Percakapan pribadi</h2>
-                                    <span id="private-chat-status">
+                                    <span id="private-chat-status" aria-live="polite">
                                         Menunggu koneksi P2P
                                     </span>
                                 </div>

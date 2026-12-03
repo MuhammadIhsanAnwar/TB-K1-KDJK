@@ -404,10 +404,9 @@ function renderPrivateOnlineUsers() {
         name.textContent = user.name;
 
         const status = document.createElement('small');
-        status.textContent =
-            state.privateChatPeers.get(user.id)?.channel?.readyState === 'open'
-                ? 'Chat terhubung'
-                : 'Online';
+        const connectionStatus = getPrivateUserConnectionStatus(String(user.id));
+        status.className = `private-user-status ${connectionStatus.className}`;
+        status.textContent = connectionStatus.label;
 
         copy.append(name, status);
         button.append(avatar, copy);
@@ -418,6 +417,28 @@ function renderPrivateOnlineUsers() {
 
         list.append(button);
     }
+}
+
+function getPrivateUserConnectionStatus(userId) {
+    const peer = state.privateChatPeers.get(userId);
+
+    if (peer?.channel?.readyState === 'open') {
+        return { label: 'Chat terhubung', className: 'is-connected' };
+    }
+
+    if (state.pendingPrivateRequests.has(userId)) {
+        return { label: 'Menunggu persetujuan', className: 'is-pending' };
+    }
+
+    if (state.approvedPrivateUsers.has(userId)) {
+        if (['disconnected', 'failed', 'closed'].includes(peer?.pc.connectionState)) {
+            return { label: 'Koneksi terputus', className: 'is-disconnected' };
+        }
+
+        return { label: 'Menghubungkan...', className: 'is-pending' };
+    }
+
+    return { label: 'Online · belum terhubung', className: 'is-idle' };
 }
 
 
@@ -500,14 +521,16 @@ async function selectPrivateUser(user) {
             name: user.name,
             time: Date.now(),
         });
+        renderPrivateOnlineUsers();
 
         await sendPrivateSignal(userId, 'private-chat-request', {});
 
         el('#private-chat-status').textContent =
-            'Permintaan koneksi telah dikirim.';
+            'Permintaan dikirim. Menunggu persetujuan...';
 
     } catch (error) {
         state.pendingPrivateRequests.delete(userId);
+        renderPrivateOnlineUsers();
 
         el('#private-chat-status').textContent =
             'Permintaan gagal dikirim.';
@@ -1424,6 +1447,7 @@ async function handlePrivateSignal(message) {
             }
 
             state.approvedPrivateUsers.add(from);
+            renderPrivateOnlineUsers();
 
             await sendPrivateSignal(
                 from,
@@ -1449,6 +1473,7 @@ async function handlePrivateSignal(message) {
             state.pendingPrivateRequests.delete(from);
             deletePrivateConversationHistory(from);
             state.approvedPrivateUsers.add(from);
+            renderPrivateOnlineUsers();
 
             if (state.selectedPrivateUser?.id === from) {
                 el('#private-chat-status').textContent =
@@ -1462,6 +1487,7 @@ async function handlePrivateSignal(message) {
         if (signal.type === 'private-chat-request-rejected') {
             state.pendingPrivateRequests.delete(from);
             state.approvedPrivateUsers.delete(from);
+            renderPrivateOnlineUsers();
 
             if (state.selectedPrivateUser?.id === from) {
                 el('#private-chat-status').textContent =

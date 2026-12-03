@@ -159,6 +159,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     text-transform: uppercase;
 }
 
+.join-input-row input::placeholder {
+    font-size: 10px;
+    text-transform: none;
+}
+
 .join-input-row .button {
     min-width: 76px;
     min-height: 36px;
@@ -334,6 +339,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 
 .qr-dialog {
+    margin: auto;
     overflow: hidden;
     border: 1px solid #d6e1e8;
     border-radius: 12px;
@@ -680,6 +686,22 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .private-user-button .member-copy small {
     color: #24835e;
+}
+
+.private-user-button .private-user-status.is-pending {
+    color: #a76b16;
+}
+
+.private-user-button .private-user-status.is-idle,
+.private-user-button .private-user-status.is-disconnected {
+    color: #718696;
+}
+
+#private-chat-status {
+    display: block;
+    margin-top: 4px;
+    color: var(--soft-ink-3);
+    font-size: 11px;
 }
 
 .private-chat-panel {
@@ -1044,6 +1066,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 [data-theme="dark"] .avatar.is-self { color: #fff; border-color: #23a55a; background: #23a55a; }
 [data-theme="dark"] .member-copy strong { color: #dbdee1; }
 [data-theme="dark"] .member-copy small { color: #949ba4; }
+[data-theme="dark"] .private-user-button .private-user-status.is-pending { color: #f0b232; }
+[data-theme="dark"] .private-user-button .private-user-status.is-connected { color: #43b581; }
+[data-theme="dark"] .private-user-button .private-user-status.is-idle,
+[data-theme="dark"] .private-user-button .private-user-status.is-disconnected { color: #949ba4; }
+[data-theme="dark"] #private-chat-status { color: #949ba4; }
 [data-theme="dark"] .peer-note { border-left-color: #3d8fbd; background: #2b2d31; }
 [data-theme="dark"] .peer-note p { color: #949ba4; }
 [data-theme="dark"] .peer-note-icon { color: #6fa9cd; }
@@ -1226,7 +1253,8 @@ h1, h2, h3 {
     z-index: 20;
     height: 72px;
     border-bottom: 1px solid var(--soft-border);
-    background: var(--soft-bg);
+    background: var(--soft-surface);
+    box-shadow: var(--soft-shadow-sm);
 }
 
 .brand {

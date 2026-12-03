@@ -275,6 +275,47 @@
                                     </p>
 
                                     <form id="chat-form" class="chat-form">
+                                        <div class="attach-wrapper">
+                                            <button
+                                                id="room-attach-button"
+                                                class="attach-button"
+                                                type="button"
+                                                aria-label="Lampirkan file atau kamera"
+                                                aria-expanded="false"
+                                                aria-controls="room-attach-menu"
+                                                title="Lampirkan"
+                                            >
+                                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                                            </button>
+
+                                            <div id="room-attach-menu" class="attach-menu" role="menu" hidden>
+                                                <button
+                                                    type="button"
+                                                    class="attach-option"
+                                                    role="menuitem"
+                                                    data-attach-action="file"
+                                                    data-attach-target="room"
+                                                >
+                                                    <span class="attach-option-icon is-file" aria-hidden="true">
+                                                        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+                                                    </span>
+                                                    <span>Upload file</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    class="attach-option"
+                                                    role="menuitem"
+                                                    data-attach-action="camera"
+                                                    data-attach-target="room"
+                                                >
+                                                    <span class="attach-option-icon is-camera" aria-hidden="true">
+                                                        <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                                                    </span>
+                                                    <span>Buka kamera</span>
+                                                </button>
+                                            </div>
+                                        </div>
+
                                         <input
                                             id="chat-input"
                                             name="body"
@@ -311,77 +352,8 @@
                                 </div>
                             </div>
 
-                            <section class="transfer-section">
-                                <div class="section-heading transfer-heading">
-                                    <div>
-                                        <span class="eyebrow">P2P FILE SHARING</span>
-                                        <h3>Kirim file langsung</h3>
-                                    </div>
-                                    <span class="transfer-limit">
-                                        Maks. 100 MB · tidak diunggah ke server
-                                    </span>
-                                </div>
-
-                                <form id="send-file-form" class="send-file-form">
-                                    <label class="file-picker" for="file-input">
-                                        <span class="file-picker-icon">↥</span>
-                                        <span>
-                                            <strong id="selected-file-name">
-                                                Pilih file untuk dikirim
-                                            </strong>
-                                            <small id="selected-file-size">
-                                                File akan dikirim langsung ke browser penerima.
-                                            </small>
-                                        </span>
-                                        <span class="file-picker-browse">Pilih file</span>
-                                    </label>
-
-                                    <input id="file-input" type="file" hidden>
-
-                                    <div class="recipient-picker">
-                                        <span>Kirim kepada</span>
-
-                                        <div class="recipient-actions">
-                                            <button
-                                                type="button"
-                                                id="select-all-recipients"
-                                                class="button button-outline"
-                                            >
-                                                Pilih Semua
-                                            </button>
-                                        </div>
-
-                                        <select
-                                            id="recipient-select"
-                                            required
-                                            multiple
-                                            size="4"
-                                        ></select>
-
-                                        <small id="recipient-count">
-                                            0 penerima dipilih
-                                        </small>
-
-                                        <small id="recipient-status">
-                                            Pilih penerima atau gunakan tombol Pilih Semua.
-                                        </small>
-                                    </div>
-
-                                    <button
-                                        id="send-file-button"
-                                        class="button button-primary"
-                                        type="submit"
-                                        disabled
-                                    >
-                                        Kirim file <span>→</span>
-                                    </button>
-                                </form>
-
-                                <div id="transfers-list" class="transfers-list">
-                                    <p class="empty-note">
-                                        Belum ada aktivitas transfer di room ini.
-                                    </p>
-                                </div>
+                            <section id="transfer-section" class="transfer-section" hidden>
+                                <div id="transfers-list" class="transfers-list"></div>
                             </section>
                         </div>
 
@@ -445,45 +417,61 @@
                             Riwayat pesan tersimpan di browser ini.
                         </p>
 
-                        <div class="private-file-section">
-                            <div class="private-file-heading">
-                                <strong>Berbagi file pribadi</strong>
-                                <span>Maksimal 100 MB</span>
-                            </div>
-
-                            <div class="private-file-picker">
-                                <input
-                                    id="private-file-input"
-                                    type="file"
-                                    hidden
-                                >
-
-                                <label for="private-file-input" class="button button-outline button-small">
-                                    Pilih file
-                                </label>
-
-                                <span id="private-file-selected">
-                                    Belum ada file yang dipilih.
-                                </span>
-
-                                <button
-                                    id="private-send-file"
-                                    type="button"
-                                    class="button button-small private-file-send"
-                                >
-                                    Kirim file
-                                </button>
-                            </div>
+                        <div id="private-file-section" class="private-file-section" hidden>
+                            <input
+                                id="private-file-input"
+                                type="file"
+                                hidden
+                            >
 
                             <div
                                 id="private-file-transfers"
                                 class="private-file-transfers"
-                            >
-                                <p class="private-file-empty">Belum ada transfer file.</p>
-                            </div>
+                            ></div>
                         </div>
 
                             <form id="private-chat-form" class="chat-form">
+                                <div class="attach-wrapper">
+                                    <button
+                                        id="private-attach-button"
+                                        class="attach-button"
+                                        type="button"
+                                        aria-label="Lampirkan file atau kamera"
+                                        aria-expanded="false"
+                                        aria-controls="private-attach-menu"
+                                        title="Lampirkan"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                                    </button>
+
+                                    <div id="private-attach-menu" class="attach-menu" role="menu" hidden>
+                                        <button
+                                            type="button"
+                                            class="attach-option"
+                                            role="menuitem"
+                                            data-attach-action="file"
+                                            data-attach-target="private"
+                                        >
+                                            <span class="attach-option-icon is-file" aria-hidden="true">
+                                                <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+                                            </span>
+                                            <span>Upload file</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="attach-option"
+                                            role="menuitem"
+                                            data-attach-action="camera"
+                                            data-attach-target="private"
+                                        >
+                                            <span class="attach-option-icon is-camera" aria-hidden="true">
+                                                <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                                            </span>
+                                            <span>Buka kamera</span>
+                                        </button>
+                                    </div>
+                                </div>
+
                                 <input
                                     id="private-chat-input"
                                     name="body"
@@ -664,6 +652,123 @@
                 </button>
                 Akhiri
             </span>
+        </div>
+    </dialog>
+
+    <dialog id="send-file-dialog" class="qr-dialog send-file-dialog">
+        <div class="qr-dialog-card username-dialog-card send-file-dialog-card">
+            <button
+                id="close-send-file"
+                class="dialog-close"
+                type="button"
+                aria-label="Tutup"
+            >
+                ×
+            </button>
+
+            <span class="eyebrow">KIRIM FILE P2P</span>
+            <h2>Pilih penerima</h2>
+
+            <form id="send-file-form" class="send-file-dialog-form">
+                <label class="file-picker" for="file-input">
+                    <span class="file-picker-icon">↥</span>
+                    <span>
+                        <strong id="selected-file-name">
+                            Pilih file untuk dikirim
+                        </strong>
+                        <small id="selected-file-size">
+                            Maks. 100 MB · dikirim langsung ke penerima.
+                        </small>
+                    </span>
+                    <span class="file-picker-browse">Ganti</span>
+                </label>
+
+                <input id="file-input" type="file" hidden>
+
+                <div class="recipient-picker">
+                    <div class="recipient-picker-head">
+                        <span>Kirim kepada</span>
+                        <button
+                            type="button"
+                            id="select-all-recipients"
+                            class="button button-outline button-small"
+                        >
+                            Pilih Semua
+                        </button>
+                    </div>
+
+                    <select
+                        id="recipient-select"
+                        required
+                        multiple
+                        size="4"
+                    ></select>
+
+                    <small id="recipient-count">
+                        0 penerima dipilih
+                    </small>
+
+                    <small id="recipient-status">
+                        Pilih penerima atau gunakan tombol Pilih Semua.
+                    </small>
+                </div>
+
+                <div class="username-actions">
+                    <button
+                        id="cancel-send-file"
+                        class="button button-outline"
+                        type="button"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        id="send-file-button"
+                        class="button button-primary"
+                        type="submit"
+                        disabled
+                    >
+                        Kirim file
+                    </button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog id="camera-dialog" class="qr-dialog camera-dialog" aria-labelledby="camera-dialog-title">
+        <div class="qr-dialog-card camera-dialog-card">
+            <button
+                id="close-camera"
+                class="dialog-close"
+                type="button"
+                aria-label="Tutup kamera"
+            >
+                ×
+            </button>
+
+            <span class="eyebrow">KAMERA</span>
+            <h2 id="camera-dialog-title">Ambil foto</h2>
+
+            <div class="camera-stage">
+                <video id="camera-preview" class="camera-preview" autoplay playsinline muted></video>
+                <img id="camera-snapshot" class="camera-snapshot" alt="Pratinjau foto" hidden>
+            </div>
+
+            <p id="camera-error" class="username-error" aria-live="polite"></p>
+
+            <div class="camera-actions">
+                <button id="camera-switch" class="button button-outline button-small" type="button">
+                    Balik kamera
+                </button>
+                <button id="camera-capture" class="button button-primary" type="button">
+                    Ambil foto
+                </button>
+                <button id="camera-retake" class="button button-outline" type="button" hidden>
+                    Ulangi
+                </button>
+                <button id="camera-send" class="button button-primary" type="button" hidden>
+                    Kirim foto
+                </button>
+            </div>
         </div>
     </dialog>
 

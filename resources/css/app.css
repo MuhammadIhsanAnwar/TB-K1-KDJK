@@ -867,6 +867,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .voice-button:hover { color: #17658f; background: #edf4f8; }
 .voice-button svg { width: 17px; height: 17px; }
 .chat-form.is-recording > input,
+.chat-form.is-recording > .attach-wrapper,
 .chat-form.is-recording > .send-button,
 .chat-form.is-recording > .voice-button { display: none; }
 .voice-recorder { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 4px 0 12px; border: 1px solid #ecd3d0; border-radius: 4px; background: #fdf6f5; }
@@ -2060,6 +2061,188 @@ h1, h2, h3 {
     background: var(--soft-accent);
 }
 
+/* --- Tombol + Lampiran bergaya WhatsApp --- */
+.attach-wrapper {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.attach-button {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--soft-border-strong);
+    border-radius: 50%;
+    color: var(--soft-ink-2);
+    background: var(--soft-surface);
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.2s ease;
+}
+
+.attach-button svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.2s ease;
+}
+
+.attach-button:hover {
+    color: var(--soft-accent);
+    border-color: var(--soft-accent);
+    background: var(--soft-accent-soft);
+}
+
+.attach-button[aria-expanded="true"] {
+    color: #fff;
+    border-color: transparent;
+    background: var(--soft-accent);
+}
+
+.attach-button[aria-expanded="true"] svg {
+    transform: rotate(45deg);
+}
+
+.attach-menu {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    z-index: 30;
+    min-width: 190px;
+    display: grid;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--soft-border);
+    border-radius: 18px;
+    background: var(--soft-surface);
+    box-shadow: var(--soft-shadow-md);
+    animation: attach-pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform-origin: bottom left;
+}
+
+@keyframes attach-pop {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.attach-option {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 11px;
+    border: 0;
+    border-radius: 12px;
+    color: var(--soft-ink);
+    background: transparent;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    transition: background 0.15s ease;
+}
+
+.attach-option:hover {
+    background: var(--soft-surface-hover);
+}
+
+.attach-option-icon {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #fff;
+}
+
+.attach-option-icon svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.attach-option-icon.is-file {
+    background: #5b6ee1;
+}
+
+.attach-option-icon.is-camera {
+    background: #e24c78;
+}
+
+/* --- Dialog Kirim File & Kamera --- */
+.send-file-dialog {
+    width: min(92vw, 430px);
+}
+
+.send-file-dialog-form {
+    display: grid;
+    gap: 14px;
+}
+
+.recipient-picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.camera-dialog {
+    width: min(94vw, 480px);
+}
+
+.camera-dialog-card {
+    width: 100%;
+    align-items: stretch;
+    padding: 28px;
+    text-align: left;
+}
+
+.camera-dialog-card h2 {
+    margin: 4px 0 14px;
+}
+
+.camera-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: 16px;
+    background: #0f1720;
+    display: grid;
+    place-items: center;
+}
+
+.camera-preview,
+.camera-snapshot {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.camera-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 14px;
+}
+
 /* --- Responsif --- */
 @media (max-width: 760px) {
     .topbar { height: 62px; }
@@ -2072,4 +2255,5 @@ h1, h2, h3 {
     .members-panel { border-right: 0; border-bottom: 1px solid var(--soft-border); }
     .chat-message { max-width: 90%; }
     .chat-messages { padding: 10px 8px; border-radius: 14px; }
+    .camera-dialog-card { padding: 22px 18px; }
 }

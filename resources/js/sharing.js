@@ -831,17 +831,24 @@ function onPrivateFileSelection(event) {
     if (file && file.size > MAX_FILE_SIZE) {
         event.currentTarget.value = '';
         state.privateSelectedFile = null;
-        el('#private-file-selected').textContent =
-            'Ukuran file maksimal 100 MB.';
+        if (el('#private-file-selected')) {
+            el('#private-file-selected').textContent = 'Ukuran file maksimal 100 MB.';
+        }
         showToast('Ukuran file melebihi batas 100 MB.', true);
         return;
     }
 
     state.privateSelectedFile = file;
 
-    el('#private-file-selected').textContent = file
-        ? `${file.name} (${formatBytes(file.size)})`
-        : 'Belum ada file yang dipilih.';
+    if (el('#private-file-selected')) {
+        el('#private-file-selected').textContent = file
+            ? `${file.name} (${formatBytes(file.size)})`
+            : 'Belum ada file yang dipilih.';
+    }
+
+    if (file) {
+        sendPrivateFileRequest();
+    }
 }
 
 function sendPrivateFileRequest() {
@@ -888,8 +895,9 @@ function sendPrivateFileRequest() {
         state.privateSelectedFile = null;
 
         el('#private-file-input').value = '';
-        el('#private-file-selected').textContent =
-            'Belum ada file yang dipilih.';
+        if (el('#private-file-selected')) {
+            el('#private-file-selected').textContent = 'Belum ada file yang dipilih.';
+        }
 
         renderPrivateFileTransfers();
         showToast('Permintaan pengiriman file berhasil dikirim.');
@@ -1146,12 +1154,11 @@ function renderPrivateFileTransfers() {
         ));
 
     if (!transfers.length) {
-        const empty = document.createElement('p');
-        empty.className = 'private-file-empty';
-        empty.textContent = 'Belum ada transfer file.';
-        container.append(empty);
+        if (el('#private-file-section')) el('#private-file-section').hidden = true;
         return;
     }
+
+    if (el('#private-file-section')) el('#private-file-section').hidden = false;
 
     for (const transfer of transfers) {
         const item = document.createElement('article');
@@ -3543,21 +3550,44 @@ async function flushPendingChatMessage() {
     }
 }
 
-function onFileSelection(event) {
-    const file = event.currentTarget.files?.[0] ?? null;
-    state.selectedFile = file;
-    state.pendingTransferRequest = null;
-    if (file && file.size > MAX_FILE_SIZE) {
+function handleRoomFilePicked(file) {
+    if (!file) return;
+    if (file.size > MAX_FILE_SIZE) {
         state.selectedFile = null;
-        event.currentTarget.value = '';
+        if (el('#file-input')) el('#file-input').value = '';
         showToast('Ukuran file melebihi batas 100 MB.', true);
+        return;
     }
 
-    el('#selected-file-name').textContent = state.selectedFile?.name ?? 'Pilih file untuk dikirim';
-    el('#selected-file-size').textContent = state.selectedFile
-        ? `${formatBytes(state.selectedFile.size)}${state.selectedFile.type ? ` · ${state.selectedFile.type}` : ''}`
-        : 'File akan dikirim langsung ke browser penerima.';
+    state.selectedFile = file;
+    state.pendingTransferRequest = null;
+    el('#selected-file-name').textContent = file.name;
+    el('#selected-file-size').textContent = `${formatBytes(file.size)}${file.type ? ` · ${file.type}` : ''}`;
+
+    const select = el('#recipient-select');
+    if (select && ![...select.selectedOptions].length && select.options.length) {
+        for (const option of select.options) {
+            option.selected = true;
+        }
+    }
+
     updateFileButton();
+    const dialog = el('#send-file-dialog');
+    if (dialog && !dialog.open) {
+        dialog.showModal();
+    }
+}
+
+function onFileSelection(event) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    if (!file) {
+        state.selectedFile = null;
+        el('#selected-file-name').textContent = 'Pilih file untuk dikirim';
+        el('#selected-file-size').textContent = 'File akan dikirim langsung ke browser penerima.';
+        updateFileButton();
+        return;
+    }
+    handleRoomFilePicked(file);
 }
 
 function updateFileButton() {
@@ -3632,6 +3662,7 @@ async function requestFileTransfer(event) {
         el('#file-input').value = '';
         el('#selected-file-name').textContent = 'Pilih file untuk dikirim';
         el('#selected-file-size').textContent = 'File akan dikirim langsung ke browser penerima.';
+        el('#send-file-dialog')?.close();
     } catch (error) {
         showToast(`Permintaan P2P belum terkirim ke semua penerima: ${error.message}`, true);
     } finally {
@@ -3694,12 +3725,11 @@ function renderTransfers() {
     const transfers = [...state.transfers.values()];
 
     if (!transfers.length) {
-        const empty = document.createElement('p');
-        empty.className = 'empty-note';
-        empty.textContent = 'Belum ada aktivitas transfer di room ini.';
-        container.append(empty);
+        if (el('#transfer-section')) el('#transfer-section').hidden = true;
         return;
     }
+
+    if (el('#transfer-section')) el('#transfer-section').hidden = false;
 
     for (const transfer of transfers) {
         const row = document.createElement('article');
@@ -4458,10 +4488,27 @@ function bindEvents() {
     onPrivateFileSelection,
     );
 
-    el('#private-send-file').addEventListener(
+    el('#private-send-file')?.addEventListener(
         'click',
         sendPrivateFileRequest,
     );
+
+    el('#close-send-file')?.addEventListener('click', () => {
+        el('#send-file-dialog')?.close();
+    });
+    el('#cancel-send-file')?.addEventListener('click', () => {
+        el('#send-file-dialog')?.close();
+    });
+    el('#send-file-dialog')?.addEventListener('close', () => {
+        if (!state.transferSubmitting) {
+            state.selectedFile = null;
+            state.pendingTransferRequest = null;
+            if (el('#file-input')) el('#file-input').value = '';
+        }
+    });
+
+    bindAttachMenus();
+    bindCameraDialog();
 
     el('#close-private-chat').addEventListener('click', () => {
     state.selectedPrivateUser = null;
@@ -4554,6 +4601,235 @@ function bindEvents() {
     });
     window.addEventListener('storage', (event) => {
         if (event.key === LOCAL_ROOMS_KEY) loadRecentRooms();
+    });
+}
+
+const cameraState = {
+    stream: null,
+    facingMode: 'environment',
+    target: 'room',
+    capturedFile: null,
+};
+
+function closeAllAttachMenus() {
+    for (const target of ['room', 'private']) {
+        const button = el(`#${target}-attach-button`);
+        const menu = el(`#${target}-attach-menu`);
+        if (menu) menu.hidden = true;
+        if (button) button.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function bindAttachMenus() {
+    for (const target of ['room', 'private']) {
+        const button = el(`#${target}-attach-button`);
+        const menu = el(`#${target}-attach-menu`);
+        if (!button || !menu) continue;
+
+        button.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const isOpen = !menu.hidden;
+            closeAllAttachMenus();
+            if (!isOpen) {
+                menu.hidden = false;
+                button.setAttribute('aria-expanded', 'true');
+            }
+        });
+    }
+
+    document.querySelectorAll('.attach-option').forEach((option) => {
+        option.addEventListener('click', () => {
+            const action = option.dataset.attachAction;
+            const target = option.dataset.attachTarget || 'room';
+            closeAllAttachMenus();
+
+            if (action === 'file') {
+                if (target === 'private') {
+                    if (!state.selectedPrivateUser) {
+                        showToast('Pilih pengguna terlebih dahulu.', true);
+                        return;
+                    }
+                    el('#private-file-input')?.click();
+                } else {
+                    if (!state.room) {
+                        showToast('Masuk atau buat room terlebih dahulu.', true);
+                        return;
+                    }
+                    el('#file-input')?.click();
+                }
+            } else if (action === 'camera') {
+                void openCameraDialog(target);
+            }
+        });
+    });
+
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest('.attach-wrapper')) {
+            closeAllAttachMenus();
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            closeAllAttachMenus();
+        }
+    });
+}
+
+function stopCameraStream() {
+    if (cameraState.stream) {
+        for (const track of cameraState.stream.getTracks()) {
+            track.stop();
+        }
+        cameraState.stream = null;
+    }
+    const preview = el('#camera-preview');
+    if (preview) preview.srcObject = null;
+}
+
+function resetCameraPreviewUi() {
+    cameraState.capturedFile = null;
+    const preview = el('#camera-preview');
+    const snapshot = el('#camera-snapshot');
+    if (snapshot?.src?.startsWith('blob:')) {
+        URL.revokeObjectURL(snapshot.src);
+    }
+    if (preview) preview.hidden = false;
+    if (snapshot) {
+        snapshot.hidden = true;
+        snapshot.removeAttribute('src');
+    }
+    if (el('#camera-capture')) el('#camera-capture').hidden = false;
+    if (el('#camera-switch')) el('#camera-switch').hidden = false;
+    if (el('#camera-retake')) el('#camera-retake').hidden = true;
+    if (el('#camera-send')) el('#camera-send').hidden = true;
+}
+
+async function startCameraStream() {
+    stopCameraStream();
+    const errorEl = el('#camera-error');
+    if (errorEl) errorEl.textContent = '';
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+        if (errorEl) errorEl.textContent = 'Browser tidak mendukung akses kamera langsung.';
+        return false;
+    }
+
+    try {
+        cameraState.stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: cameraState.facingMode } },
+            audio: false,
+        });
+    } catch {
+        try {
+            cameraState.stream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: false,
+            });
+        } catch (err) {
+            if (errorEl) {
+                errorEl.textContent = `Tidak dapat membuka kamera: ${err?.message || 'izin ditolak'}.`;
+            }
+            return false;
+        }
+    }
+
+    const preview = el('#camera-preview');
+    if (preview) {
+        preview.srcObject = cameraState.stream;
+        await preview.play().catch(() => {});
+    }
+    return true;
+}
+
+async function openCameraDialog(target) {
+    if (target === 'room' && !state.room) {
+        showToast('Masuk atau buat room terlebih dahulu.', true);
+        return;
+    }
+    if (target === 'private' && !state.selectedPrivateUser) {
+        showToast('Pilih pengguna terlebih dahulu.', true);
+        return;
+    }
+
+    cameraState.target = target;
+    resetCameraPreviewUi();
+    const dialog = el('#camera-dialog');
+    if (!dialog) return;
+    dialog.showModal();
+    await startCameraStream();
+}
+
+function captureCameraPhoto() {
+    const preview = el('#camera-preview');
+    const snapshot = el('#camera-snapshot');
+    if (!preview || !preview.videoWidth || !preview.videoHeight) {
+        showToast('Kamera belum siap.', true);
+        return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = preview.videoWidth;
+    canvas.height = preview.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob((blob) => {
+        if (!blob) {
+            showToast('Gagal mengambil foto.', true);
+            return;
+        }
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        cameraState.capturedFile = new File([blob], `foto-${stamp}.jpg`, { type: 'image/jpeg' });
+
+        if (snapshot) {
+            snapshot.src = URL.createObjectURL(blob);
+            snapshot.hidden = false;
+        }
+        preview.hidden = true;
+        if (el('#camera-capture')) el('#camera-capture').hidden = true;
+        if (el('#camera-switch')) el('#camera-switch').hidden = true;
+        if (el('#camera-retake')) el('#camera-retake').hidden = false;
+        if (el('#camera-send')) el('#camera-send').hidden = false;
+    }, 'image/jpeg', 0.92);
+}
+
+function bindCameraDialog() {
+    const dialog = el('#camera-dialog');
+    if (!dialog) return;
+
+    el('#close-camera')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+        stopCameraStream();
+        resetCameraPreviewUi();
+    });
+
+    el('#camera-switch')?.addEventListener('click', () => {
+        cameraState.facingMode = cameraState.facingMode === 'environment' ? 'user' : 'environment';
+        void startCameraStream();
+    });
+
+    el('#camera-capture')?.addEventListener('click', captureCameraPhoto);
+
+    el('#camera-retake')?.addEventListener('click', () => {
+        resetCameraPreviewUi();
+    });
+
+    el('#camera-send')?.addEventListener('click', () => {
+        const file = cameraState.capturedFile;
+        const target = cameraState.target;
+        if (!file) return;
+        dialog.close();
+
+        if (target === 'private') {
+            state.privateSelectedFile = file;
+            sendPrivateFileRequest();
+        } else {
+            handleRoomFilePicked(file);
+        }
     });
 }
 

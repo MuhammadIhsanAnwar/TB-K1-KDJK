@@ -49,9 +49,8 @@
             </a>
 
             <div class="topbar-meta">
-                <span class="secure-pill">
-                    <span class="secure-dot"></span>
-                    Transfer langsung antar browser
+                <span id="public-ip" class="secure-pill public-ip-pill" aria-live="polite">
+                    IP publik sedang diperiksa...
                 </span>
 
                 <button
@@ -79,16 +78,6 @@
                     <div>
                         <span class="eyebrow">BERBAGI LANGSUNG</span>
                         <h1>Kirim file tanpa<br><span>unggah ke cloud.</span></h1>
-                    </div>
-
-                    <div class="network-card" id="network-card" aria-live="polite">
-                        <span id="network-icon" class="network-icon">⌁</span>
-                        <div>
-                            <strong id="network-title">Memeriksa jaringan</strong>
-                            <span id="network-detail">Pemeriksaan tidak menghalangi kamu masuk room.</span>
-                            <span id="public-ip">IP publik sedang diperiksa...</span>
-                        </div>
-                        <span id="network-indicator" class="network-indicator"></span>
                     </div>
                 </div>
 

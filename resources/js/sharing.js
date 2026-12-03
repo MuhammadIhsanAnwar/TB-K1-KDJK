@@ -4525,70 +4525,6 @@ async function leaveRoom() {
     window.history.replaceState({}, '', url);
 }
 
-async function inspectNetwork() {
-    const title = el('#network-title');
-    const detail = el('#network-detail');
-    const indicator = el('#network-indicator');
-
-    if (!navigator.onLine) {
-        title.textContent = 'Browser melaporkan offline';
-        detail.textContent = 'Kamu tetap dapat membuka room; fitur realtime menunggu koneksi.';
-        indicator.className = 'network-indicator is-warn';
-        return;
-    }
-
-    if (!window.RTCPeerConnection) {
-        title.textContent = 'WebRTC tidak tersedia';
-        detail.textContent = 'Gunakan browser modern. Kamu tetap dapat masuk room dan menggunakan chat.';
-        indicator.className = 'network-indicator is-warn';
-        return;
-    }
-
-    const candidateTypes = new Set();
-    let peer;
-    try {
-        peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-        peer.createDataChannel('network-check');
-        peer.addEventListener('icecandidate', (event) => {
-            const candidate = event.candidate?.candidate ?? '';
-            const match = candidate.match(/\btyp (host|srflx|relay)\b/);
-            if (match) candidateTypes.add(match[1]);
-        });
-
-        const offer = await peer.createOffer();
-        await peer.setLocalDescription(offer);
-        await Promise.race([
-            new Promise((resolve) => {
-                if (peer.iceGatheringState === 'complete') resolve();
-                else peer.addEventListener('icegatheringstatechange', () => {
-                    if (peer.iceGatheringState === 'complete') resolve();
-                }, { once: true });
-            }),
-            new Promise((resolve) => window.setTimeout(resolve, 3500)),
-        ]);
-    } catch {
-        title.textContent = 'Jaringan belum dapat dipastikan';
-        detail.textContent = 'Tes indikatif gagal; kamu tetap bisa masuk room.';
-        indicator.className = 'network-indicator is-warn';
-        peer?.close();
-        return;
-    }
-
-    peer?.close();
-    title.textContent = 'Jaringan browser terdeteksi';
-    if (candidateTypes.has('srflx')) {
-        detail.textContent = 'STUN merespons. Koneksi ke peer baru diuji saat transfer dimulai.';
-        indicator.className = 'network-indicator is-good';
-    } else if (candidateTypes.has('host')) {
-        detail.textContent = 'Kandidat lokal tersedia; jalur antarperangkat belum dapat dipastikan.';
-        indicator.className = 'network-indicator is-warn';
-    } else {
-        detail.textContent = 'Kandidat belum terdeteksi. Tes ini tidak menghalangi room.';
-        indicator.className = 'network-indicator is-warn';
-    }
-}
-
-
 async function handleUsernameSubmit(event) {
     event.preventDefault();
 
@@ -4807,12 +4743,6 @@ function bindEvents() {
     el('#leave-room').addEventListener('click', () => void leaveRoom());
     el('#qr-dialog').addEventListener('click', (event) => {
         if (event.target === el('#qr-dialog')) el('#qr-dialog').close();
-    });
-    window.addEventListener('online', () => void inspectNetwork());
-    window.addEventListener('offline', () => {
-        el('#network-title').textContent = 'Browser melaporkan offline';
-        el('#network-detail').textContent = 'Room tetap terbuka; realtime menunggu koneksi.';
-        el('#network-indicator').className = 'network-indicator is-warn';
     });
     window.addEventListener('storage', (event) => {
         if (event.key === LOCAL_ROOMS_KEY) loadRecentRooms();
@@ -6175,4 +6105,3 @@ function bindStickerSystem() {
 bindEvents();
 applyTheme(preferredTheme());
 initializeApp();
-void inspectNetwork();

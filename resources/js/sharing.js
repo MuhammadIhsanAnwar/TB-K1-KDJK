@@ -824,18 +824,22 @@ function handlePrivateFileControl(userId, frame) {
 
         if (!current || current.direction !== 'outgoing') return;
 
-        if (isImageMimeType(current.mime_type, current.file_name) && current.file) {
-            const imageUrl = URL.createObjectURL(current.file);
+        const isImage = isImageMimeType(current.mime_type, current.file_name);
+        const isVideo = !isImage && isVideoMimeType(current.mime_type, current.file_name);
+        if ((isImage || isVideo) && current.file) {
+            const mediaUrl = URL.createObjectURL(current.file);
             const message = {
-                id: `img-${current.id}`,
+                id: `${isVideo ? 'vid' : 'img'}-${current.id}`,
                 user_id: state.user.id,
                 user_name: state.user.name,
-                body: `[Foto] ${current.file_name}`,
-                kind: 'image',
-                image: { name: current.file_name },
+                body: `[${isVideo ? 'Video' : 'Foto'}] ${current.file_name}`,
+                kind: isVideo ? 'video' : 'image',
+                ...(isVideo
+                    ? { video: { name: current.file_name } }
+                    : { image: { name: current.file_name } }),
                 created_at: new Date().toISOString(),
             };
-            state.chatImageUrls.set(message.id, imageUrl);
+            state.chatImageUrls.set(message.id, mediaUrl);
             if (!state.privateMessages.has(message.id)) {
                 state.privateMessages.add(message.id);
                 if (state.selectedPrivateUser?.id === String(current.receiverId)) {
@@ -1125,21 +1129,25 @@ async function receivePrivateFileData(peer, data) {
 
             peer.receivingPrivateFile = null;
 
-            if (isImageMimeType(transfer.mime_type, transfer.file_name)) {
-                const imageUrl = URL.createObjectURL(blob);
+            const isImage = isImageMimeType(transfer.mime_type, transfer.file_name);
+            const isVideo = !isImage && isVideoMimeType(transfer.mime_type, transfer.file_name);
+            if (isImage || isVideo) {
+                const mediaUrl = URL.createObjectURL(blob);
                 const senderName = state.privateOnlineUsers.get(transfer.senderId)?.name
                     || state.selectedPrivateUser?.name
                     || 'Pengguna';
                 const message = {
-                    id: `img-${transfer.id}`,
+                    id: `${isVideo ? 'vid' : 'img'}-${transfer.id}`,
                     user_id: transfer.senderId,
                     user_name: senderName,
-                    body: `[Foto] ${transfer.file_name}`,
-                    kind: 'image',
-                    image: { name: transfer.file_name },
+                    body: `[${isVideo ? 'Video' : 'Foto'}] ${transfer.file_name}`,
+                    kind: isVideo ? 'video' : 'image',
+                    ...(isVideo
+                        ? { video: { name: transfer.file_name } }
+                        : { image: { name: transfer.file_name } }),
                     created_at: new Date().toISOString(),
                 };
-                state.chatImageUrls.set(message.id, imageUrl);
+                state.chatImageUrls.set(message.id, mediaUrl);
                 addPrivateMessage(message, transfer.senderId);
                 state.privateFileTransfers.delete(transfer.id);
                 renderPrivateFileTransfers();
@@ -2031,7 +2039,35 @@ function isImageMimeType(mimeType, fileName = '') {
     return /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(String(fileName || ''));
 }
 
+function isVideoMimeType(mimeType, fileName = '') {
+    if (typeof mimeType === 'string' && mimeType.toLowerCase().startsWith('video/')) {
+        return true;
+    }
+    return /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(String(fileName || ''));
+}
+
 function renderMessageContent(bubble, message) {
+    if (message.kind === 'video') {
+        bubble.classList.add('is-video');
+        const url = state.chatImageUrls.get(String(message.id));
+        if (!url) {
+            const note = document.createElement('span');
+            note.className = 'voice-unavailable';
+            note.textContent = `Video ${message.video?.name || ''} · tidak tersedia lagi setelah halaman dimuat ulang`;
+            bubble.append(note);
+            return;
+        }
+
+        const video = document.createElement('video');
+        video.className = 'chat-video-player';
+        video.src = url;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = 'metadata';
+        bubble.append(video);
+        return;
+    }
+
     if (message.kind === 'image') {
         bubble.classList.add('is-image');
         const url = state.chatImageUrls.get(String(message.id));
@@ -3822,21 +3858,25 @@ function receiveTransferUpdate(transfer) {
         }
     }
 
-    if (transfer.status === 'completed' && String(transfer.sender_id) === String(state.user.id) && isImageMimeType(transfer.mime_type, transfer.file_name)) {
+    const isImage = isImageMimeType(transfer.mime_type, transfer.file_name);
+    const isVideo = !isImage && isVideoMimeType(transfer.mime_type, transfer.file_name);
+    if (transfer.status === 'completed' && String(transfer.sender_id) === String(state.user.id) && (isImage || isVideo)) {
         const file = state.files.get(transfer.id);
         if (file && !sentRoomImageFiles.has(file)) {
             sentRoomImageFiles.add(file);
-            const imageUrl = URL.createObjectURL(file);
+            const mediaUrl = URL.createObjectURL(file);
             const message = {
-                id: `img-${transfer.id}`,
+                id: `${isVideo ? 'vid' : 'img'}-${transfer.id}`,
                 user_id: state.user.id,
                 user_name: state.user.name,
-                body: `[Foto] ${transfer.file_name}`,
-                kind: 'image',
-                image: { name: transfer.file_name },
+                body: `[${isVideo ? 'Video' : 'Foto'}] ${transfer.file_name}`,
+                kind: isVideo ? 'video' : 'image',
+                ...(isVideo
+                    ? { video: { name: transfer.file_name } }
+                    : { image: { name: transfer.file_name } }),
                 created_at: new Date().toISOString(),
             };
-            state.chatImageUrls.set(message.id, imageUrl);
+            state.chatImageUrls.set(message.id, mediaUrl);
             addChatMessage(message);
         }
         state.transfers.delete(transfer.id);
@@ -4273,18 +4313,22 @@ async function completeReceivedFile(peer) {
     const blob = new Blob(peer.chunks, { type: transfer.mime_type || 'application/octet-stream' });
     const safeName = transfer.file_name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'file';
 
-    if (isImageMimeType(transfer.mime_type, safeName)) {
-        const imageUrl = URL.createObjectURL(blob);
+    const isImage = isImageMimeType(transfer.mime_type, safeName);
+    const isVideo = !isImage && isVideoMimeType(transfer.mime_type, safeName);
+    if (isImage || isVideo) {
+        const mediaUrl = URL.createObjectURL(blob);
         const message = {
-            id: `img-${transfer.id}`,
+            id: `${isVideo ? 'vid' : 'img'}-${transfer.id}`,
             user_id: transfer.sender_id,
             user_name: transfer.sender_name,
-            body: `[Foto] ${safeName}`,
-            kind: 'image',
-            image: { name: safeName },
+            body: `[${isVideo ? 'Video' : 'Foto'}] ${safeName}`,
+            kind: isVideo ? 'video' : 'image',
+            ...(isVideo
+                ? { video: { name: safeName } }
+                : { image: { name: safeName } }),
             created_at: new Date().toISOString(),
         };
-        state.chatImageUrls.set(message.id, imageUrl);
+        state.chatImageUrls.set(message.id, mediaUrl);
         addChatMessage(message);
         await updateTransfer(transfer.id, 'complete');
         state.transfers.delete(transfer.id);

@@ -2795,8 +2795,9 @@ h1, h2, h3 {
     border-radius: 18px;
 }
 
-/* --- Foto di dalam gelembung chat --- */
-.message-bubble.is-image {
+/* --- Foto & Video di dalam gelembung chat --- */
+.message-bubble.is-image,
+.message-bubble.is-video {
     padding: 5px;
 }
 
@@ -2806,7 +2807,8 @@ h1, h2, h3 {
     overflow: hidden;
 }
 
-.chat-image-img {
+.chat-image-img,
+.chat-video-player {
     display: block;
     max-width: min(260px, 64vw);
     max-height: 260px;
@@ -2814,6 +2816,10 @@ h1, h2, h3 {
     height: auto;
     object-fit: cover;
     border-radius: 12px;
+}
+
+.chat-video-player {
+    background: #0b141e;
 }
 
 /* --- Responsif --- */

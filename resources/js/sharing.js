@@ -4425,7 +4425,7 @@ function applyTheme(theme) {
         toggle.setAttribute('aria-label', isDark ? 'Aktifkan tema terang' : 'Aktifkan tema gelap');
         toggle.title = isDark ? 'Aktifkan tema terang' : 'Aktifkan tema gelap';
     }
-    el('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#0d1820' : '#ffffff');
+    el('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#1e1f22' : '#ffffff');
 }
 
 function toggleTheme() {

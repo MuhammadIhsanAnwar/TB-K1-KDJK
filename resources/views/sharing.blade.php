@@ -422,10 +422,12 @@
 
                                     <button
                                         id="close-private-chat"
-                                        class="button button-outline button-small"
+                                        class="button button-outline button-small close-chat-button"
                                         type="button"
+                                        aria-label="Tutup chat"
+                                        title="Tutup chat"
                                     >
-                                        Tutup chat
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                                     </button>
                                 </div>
                             </div>

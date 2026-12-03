@@ -868,6 +868,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .voice-button svg { width: 17px; height: 17px; }
 .chat-form.is-recording > input,
 .chat-form.is-recording > .attach-wrapper,
+.chat-form.is-recording > .sticker-wrapper,
 .chat-form.is-recording > .send-button,
 .chat-form.is-recording > .voice-button { display: none; }
 .voice-recorder { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 4px 0 12px; border: 1px solid #ecd3d0; border-radius: 4px; background: #fdf6f5; }
@@ -2451,6 +2452,347 @@ h1, h2, h3 {
     .typing-dots span {
         animation: none;
     }
+}
+
+/* --- Fitur Stiker bergaya WhatsApp --- */
+.sticker-wrapper {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.sticker-button {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--soft-border-strong);
+    border-radius: 50%;
+    color: var(--soft-ink-2);
+    background: var(--soft-surface);
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.sticker-button svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sticker-button:hover {
+    color: var(--soft-accent);
+    border-color: var(--soft-accent);
+    background: var(--soft-accent-soft);
+}
+
+.sticker-button[aria-expanded="true"] {
+    color: #fff;
+    border-color: transparent;
+    background: var(--soft-accent);
+}
+
+.sticker-picker {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    z-index: 32;
+    width: min(86vw, 340px);
+    padding: 12px;
+    border: 1px solid var(--soft-border);
+    border-radius: 20px;
+    background: var(--soft-surface);
+    box-shadow: var(--soft-shadow-md);
+    animation: attach-pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform-origin: bottom left;
+}
+
+.sticker-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 0 2px;
+}
+
+.sticker-picker-header strong {
+    color: var(--soft-ink);
+    font-size: 13px;
+}
+
+.sticker-picker-header small {
+    color: var(--soft-ink-3);
+    font-size: 10px;
+}
+
+.sticker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+.sticker-create-tile,
+.sticker-tile {
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    padding: 6px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    transition: background 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
+}
+
+.sticker-create-tile {
+    gap: 4px;
+    align-content: center;
+    border: 1.5px dashed var(--soft-border-strong);
+    color: var(--soft-accent);
+    background: var(--soft-surface-2);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.sticker-create-tile:hover {
+    border-color: var(--soft-accent);
+    background: var(--soft-accent-soft);
+}
+
+.sticker-create-icon {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #fff;
+    background: var(--soft-accent);
+}
+
+.sticker-create-icon svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+}
+
+.sticker-tile {
+    border: 1px solid transparent;
+    background: var(--soft-surface-2);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.sticker-tile:hover {
+    border-color: var(--soft-border-strong);
+    background: var(--soft-surface-hover);
+    transform: scale(1.04);
+}
+
+.sticker-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.sticker-context-menu {
+    position: fixed;
+    z-index: 60;
+    min-width: 148px;
+    display: grid;
+    gap: 3px;
+    padding: 6px;
+    border: 1px solid var(--soft-border);
+    border-radius: 14px;
+    background: var(--soft-surface);
+    box-shadow: var(--soft-shadow-md);
+}
+
+.sticker-context-menu button {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 10px;
+    color: var(--soft-ink);
+    background: transparent;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+}
+
+.sticker-context-menu button:hover {
+    background: var(--soft-surface-hover);
+}
+
+.sticker-context-menu button.is-danger {
+    color: #d94848;
+}
+
+/* --- Stiker di dalam gelembung chat --- */
+.message-bubble.is-sticker {
+    padding: 2px;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.chat-sticker-btn {
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+    display: block;
+    transition: transform 0.16s ease;
+}
+
+.chat-sticker-btn:hover {
+    transform: scale(1.03);
+}
+
+.chat-sticker-img {
+    width: 132px;
+    height: 132px;
+    object-fit: contain;
+    display: block;
+    border-radius: 14px;
+}
+
+/* --- Editor Stiker --- */
+.sticker-editor-dialog {
+    width: min(94vw, 440px);
+}
+
+.sticker-editor-card {
+    width: 100%;
+    align-items: stretch;
+    padding: 26px;
+    text-align: left;
+    background: var(--soft-surface);
+}
+
+.sticker-editor-card h2 {
+    margin: 4px 0 14px;
+}
+
+.sticker-editor-stage {
+    width: min(100%, 280px);
+    aspect-ratio: 1 / 1;
+    margin: 0 auto 14px;
+    border: 1px solid var(--soft-border-strong);
+    border-radius: 22px;
+    overflow: hidden;
+    background-image:
+        linear-gradient(45deg, var(--soft-surface-2) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--soft-surface-2) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--soft-surface-2) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--soft-surface-2) 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.sticker-editor-stage canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.sticker-editor-tools {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.sticker-tool-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--soft-surface-2);
+}
+
+.sticker-tool-tabs .button {
+    color: var(--soft-ink-2);
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.sticker-tool-tabs .button.is-active {
+    color: #fff;
+    background: var(--soft-accent);
+}
+
+.sticker-tool-panel {
+    display: grid;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--soft-border);
+    border-radius: 14px;
+    background: var(--soft-surface-2);
+}
+
+.sticker-tool-panel input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--soft-border-strong);
+    border-radius: 10px;
+    color: var(--soft-ink);
+    background: var(--soft-surface);
+    font-size: 13px;
+    outline: none;
+}
+
+.sticker-color-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.sticker-swatch {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 2px solid var(--soft-border-strong);
+    border-radius: 50%;
+    transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.sticker-swatch.is-selected {
+    transform: scale(1.16);
+    border-color: var(--soft-accent);
+    box-shadow: 0 0 0 2px var(--soft-accent-soft);
+}
+
+.sticker-range-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--soft-ink-2);
+}
+
+.sticker-range-row input[type="range"] {
+    flex: 1;
+    min-width: 0;
+}
+
+.sticker-preview-img {
+    width: 148px;
+    height: 148px;
+    object-fit: contain;
+    margin: 0 auto 14px;
+    border-radius: 18px;
 }
 
 /* --- Responsif --- */

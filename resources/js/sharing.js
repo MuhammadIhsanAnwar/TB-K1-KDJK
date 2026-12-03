@@ -1976,6 +1976,27 @@ function discardIncomingVoiceNotes(context, userId) {
 }
 
 function renderMessageContent(bubble, message) {
+    if (message.kind === 'sticker' && typeof message.sticker?.dataUrl === 'string' && message.sticker.dataUrl.startsWith('data:image/')) {
+        bubble.classList.add('is-sticker');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-sticker-btn';
+        btn.setAttribute('aria-label', 'Lihat stiker');
+        const img = document.createElement('img');
+        img.className = 'chat-sticker-img';
+        img.src = message.sticker.dataUrl;
+        img.alt = 'Stiker';
+        btn.append(img);
+        btn.addEventListener('click', () => {
+            openStickerPreview({
+                id: message.sticker.id || crypto.randomUUID(),
+                dataUrl: message.sticker.dataUrl,
+            });
+        });
+        bubble.append(btn);
+        return;
+    }
+
     if (message.kind !== 'voice') {
         bubble.textContent = message.body;
         return;
@@ -4526,6 +4547,7 @@ function bindEvents() {
 
     bindAttachMenus();
     bindCameraDialog();
+    bindStickerSystem();
 
     el('#close-private-chat').addEventListener('click', () => {
     state.selectedPrivateUser = null;
@@ -4635,6 +4657,7 @@ function closeAllAttachMenus() {
         if (menu) menu.hidden = true;
         if (button) button.setAttribute('aria-expanded', 'false');
     }
+    closeAllStickerPickers?.();
 }
 
 function bindAttachMenus() {
@@ -5089,6 +5112,614 @@ function showAppConfirm({ title = 'Konfirmasi', message = '' }) {
 
         if (!dialog.open) dialog.showModal();
         acceptBtn?.focus();
+    });
+}
+
+const STICKERS_KEY = 'sharing-stickers-v1';
+const STICKER_COLORS = ['#ffffff', '#1b2d3e', '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#ec4899'];
+
+const stickerState = {
+    list: loadStickers(),
+    activeTarget: 'room',
+    contextStickerId: null,
+    previewSticker: null,
+    editor: {
+        editingId: null,
+        baseDataUrl: '',
+        baseImage: null,
+        tool: 'draw',
+        drawColor: '#ffffff',
+        drawSize: 10,
+        strokes: [],
+        currentStroke: null,
+        text: {
+            value: '',
+            color: '#ffffff',
+            size: 46,
+            x: 256,
+            y: 420,
+        },
+        draggingText: false,
+        dragOffsetX: 0,
+        dragOffsetY: 0,
+    },
+};
+
+function loadStickers() {
+    try {
+        const parsed = JSON.parse(window.localStorage.getItem(STICKERS_KEY) ?? '[]');
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((item) => item?.id && typeof item.dataUrl === 'string' && item.dataUrl.startsWith('data:image/'));
+    } catch {
+        return [];
+    }
+}
+
+function saveStickers() {
+    try {
+        window.localStorage.setItem(STICKERS_KEY, JSON.stringify(stickerState.list.slice(0, 40)));
+    } catch {
+        showToast('Penyimpanan stiker penuh di browser.', true);
+    }
+}
+
+function closeAllStickerPickers() {
+    for (const target of ['room', 'private']) {
+        const btn = el(`#${target}-sticker-button`);
+        const picker = el(`#${target}-sticker-picker`);
+        if (picker) picker.hidden = true;
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+    hideStickerContextMenu();
+}
+
+function hideStickerContextMenu() {
+    const menu = el('#sticker-context-menu');
+    if (menu) menu.hidden = true;
+    stickerState.contextStickerId = null;
+}
+
+function showStickerContextMenu(stickerId, clientX, clientY) {
+    const menu = el('#sticker-context-menu');
+    if (!menu) return;
+    stickerState.contextStickerId = stickerId;
+    menu.hidden = false;
+    const rect = menu.getBoundingClientRect();
+    const left = Math.min(clientX, window.innerWidth - rect.width - 12);
+    const top = Math.min(clientY, window.innerHeight - rect.height - 12);
+    menu.style.left = `${Math.max(8, left)}px`;
+    menu.style.top = `${Math.max(8, top)}px`;
+}
+
+function renderStickerGrids() {
+    for (const target of ['room', 'private']) {
+        const grid = el(`#${target}-sticker-grid`);
+        if (!grid) continue;
+        grid.replaceChildren();
+
+        const createBtn = document.createElement('button');
+        createBtn.type = 'button';
+        createBtn.className = 'sticker-create-tile';
+        createBtn.setAttribute('aria-label', 'Buat stiker baru');
+        createBtn.innerHTML = `
+            <span class="sticker-create-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            </span>
+            <span>Buat</span>
+        `;
+        createBtn.addEventListener('click', () => {
+            stickerState.activeTarget = target;
+            closeAllStickerPickers();
+            el('#sticker-image-input')?.click();
+        });
+        grid.append(createBtn);
+
+        for (const sticker of stickerState.list) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'sticker-tile';
+            tile.title = 'Klik untuk kirim · Klik kanan / tahan untuk edit';
+
+            const img = document.createElement('img');
+            img.src = sticker.dataUrl;
+            img.alt = 'Stiker';
+            tile.append(img);
+
+            let longPressTimer = null;
+            let longPressed = false;
+
+            tile.addEventListener('pointerdown', (event) => {
+                if (event.button === 2) return;
+                longPressed = false;
+                longPressTimer = setTimeout(() => {
+                    longPressed = true;
+                    showStickerContextMenu(sticker.id, event.clientX, event.clientY);
+                }, 500);
+            });
+
+            const cancelLongPress = () => {
+                if (longPressTimer) {
+                    clearTimeout(longPressTimer);
+                    longPressTimer = null;
+                }
+            };
+
+            tile.addEventListener('pointerup', cancelLongPress);
+            tile.addEventListener('pointerleave', cancelLongPress);
+            tile.addEventListener('pointercancel', cancelLongPress);
+
+            tile.addEventListener('contextmenu', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                cancelLongPress();
+                showStickerContextMenu(sticker.id, event.clientX, event.clientY);
+            });
+
+            tile.addEventListener('click', () => {
+                if (longPressed) {
+                    longPressed = false;
+                    return;
+                }
+                closeAllStickerPickers();
+                void sendStickerMessage(target, sticker);
+            });
+
+            grid.append(tile);
+        }
+    }
+}
+
+async function sendStickerMessage(target, sticker) {
+    const message = {
+        id: crypto.randomUUID(),
+        user_id: state.user.id,
+        user_name: state.user.name,
+        body: '[Stiker]',
+        kind: 'sticker',
+        sticker: {
+            id: sticker.id,
+            dataUrl: sticker.dataUrl,
+        },
+        created_at: new Date().toISOString(),
+    };
+
+    if (target === 'private') {
+        const user = state.selectedPrivateUser;
+        if (!user) return;
+        const peer = state.privateChatPeers.get(String(user.id));
+        if (peer?.channel?.readyState !== 'open') {
+            showToast('Koneksi P2P belum siap. Tunggu sebentar.', true);
+            return;
+        }
+        try {
+            peer.channel.send(JSON.stringify({ type: 'private.chat.message', message }));
+            if (!state.privateMessages.has(message.id)) {
+                state.privateMessages.add(message.id);
+                state.privateMessageHistory.push(message);
+                state.privateMessageHistory = state.privateMessageHistory.slice(-100);
+                renderPrivateMessage(message);
+                savePrivateMessages();
+            }
+        } catch (error) {
+            showToast(`Stiker gagal dikirim: ${error.message}`, true);
+        }
+        return;
+    }
+
+    if (!state.room) return;
+    const recipientIds = [...state.onlineUsers.keys()]
+        .filter((userId) => userId !== String(state.user.id));
+    if (!recipientIds.length) {
+        addChatMessage(message);
+        return;
+    }
+    const recipients = recipientIds.map((userId) => state.chatPeers.get(userId));
+    if (recipients.some((peer) => peer?.channel?.readyState !== 'open')) {
+        showToast('Koneksi P2P room belum siap.', true);
+        return;
+    }
+    try {
+        const frame = JSON.stringify({ type: 'chat.message', message });
+        for (const peer of recipients) peer.channel.send(frame);
+        addChatMessage(message);
+    } catch (error) {
+        showToast(`Stiker gagal dikirim: ${error.message}`, true);
+    }
+}
+
+function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Gambar gagal dimuat.'));
+        img.src = src;
+    });
+}
+
+function renderStickerCanvas(targetCanvas = el('#sticker-editor-canvas')) {
+    if (!targetCanvas) return;
+    const ctx = targetCanvas.getContext('2d');
+    const size = targetCanvas.width;
+    const ed = stickerState.editor;
+    ctx.clearRect(0, 0, size, size);
+
+    ctx.save();
+    const radius = size * 0.11;
+    ctx.beginPath();
+    ctx.moveTo(radius, 0);
+    ctx.arcTo(size, 0, size, size, radius);
+    ctx.arcTo(size, size, 0, size, radius);
+    ctx.arcTo(0, size, 0, 0, radius);
+    ctx.arcTo(0, 0, size, 0, radius);
+    ctx.closePath();
+    ctx.clip();
+
+    if (ed.baseImage) {
+        const img = ed.baseImage;
+        const scale = Math.max(size / img.width, size / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        const x = (size - w) / 2;
+        const y = (size - h) / 2;
+        ctx.drawImage(img, x, y, w, h);
+    }
+
+    const drawList = ed.currentStroke ? [...ed.strokes, ed.currentStroke] : ed.strokes;
+    for (const stroke of drawList) {
+        if (!stroke.points.length) continue;
+        ctx.save();
+        ctx.strokeStyle = stroke.color;
+        ctx.lineWidth = stroke.size * (size / 512);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(stroke.points[0].x * (size / 512), stroke.points[0].y * (size / 512));
+        for (let i = 1; i < stroke.points.length; i += 1) {
+            ctx.lineTo(stroke.points[i].x * (size / 512), stroke.points[i].y * (size / 512));
+        }
+        if (stroke.points.length === 1) {
+            ctx.lineTo(stroke.points[0].x * (size / 512) + 0.1, stroke.points[0].y * (size / 512));
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    if (ed.text.value.trim()) {
+        ctx.save();
+        const fontSize = ed.text.size * (size / 512);
+        ctx.font = `700 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(4, fontSize * 0.14);
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+        ctx.fillStyle = ed.text.color;
+        const tx = ed.text.x * (size / 512);
+        const ty = ed.text.y * (size / 512);
+        ctx.strokeText(ed.text.value, tx, ty, size - 40);
+        ctx.fillText(ed.text.value, tx, ty, size - 40);
+        ctx.restore();
+    }
+
+    ctx.restore();
+}
+
+function setStickerEditorTool(tool) {
+    stickerState.editor.tool = tool;
+    const drawTab = el('#sticker-tab-draw');
+    const textTab = el('#sticker-tab-text');
+    const drawPanel = el('#sticker-panel-draw');
+    const textPanel = el('#sticker-panel-text');
+    const isDraw = tool === 'draw';
+
+    drawTab?.classList.toggle('is-active', isDraw);
+    textTab?.classList.toggle('is-active', !isDraw);
+    drawTab?.setAttribute('aria-selected', String(isDraw));
+    textTab?.setAttribute('aria-selected', String(!isDraw));
+    if (drawPanel) drawPanel.hidden = !isDraw;
+    if (textPanel) textPanel.hidden = isDraw;
+}
+
+function renderStickerColorSwatches(containerId, currentColor, onSelect) {
+    const container = el(containerId);
+    if (!container) return;
+    container.replaceChildren();
+    for (const color of STICKER_COLORS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `sticker-swatch${color === currentColor ? ' is-selected' : ''}`;
+        btn.style.background = color;
+        btn.setAttribute('aria-label', `Warna ${color}`);
+        btn.addEventListener('click', () => {
+            onSelect(color);
+            renderStickerColorSwatches(containerId, color, onSelect);
+        });
+        container.append(btn);
+    }
+}
+
+async function openStickerEditor({ baseDataUrl, editingSticker = null }) {
+    try {
+        const img = await loadImageElement(baseDataUrl);
+        const ed = stickerState.editor;
+        ed.editingId = editingSticker?.id ?? null;
+        ed.baseDataUrl = baseDataUrl;
+        ed.baseImage = img;
+        ed.strokes = editingSticker?.strokes ? JSON.parse(JSON.stringify(editingSticker.strokes)) : [];
+        ed.currentStroke = null;
+        ed.text = editingSticker?.text
+            ? { ...editingSticker.text }
+            : { value: '', color: '#ffffff', size: 46, x: 256, y: 420 };
+        ed.drawColor = '#ffffff';
+        ed.drawSize = 10;
+
+        if (el('#sticker-editor-title')) {
+            el('#sticker-editor-title').textContent = editingSticker ? 'Edit Stiker' : 'Buat Stiker';
+        }
+        if (el('#sticker-text-input')) el('#sticker-text-input').value = ed.text.value;
+        if (el('#sticker-text-size')) el('#sticker-text-size').value = String(ed.text.size);
+        if (el('#sticker-brush-size')) el('#sticker-brush-size').value = String(ed.drawSize);
+
+        renderStickerColorSwatches('#sticker-draw-colors', ed.drawColor, (c) => {
+            ed.drawColor = c;
+        });
+        renderStickerColorSwatches('#sticker-text-colors', ed.text.color, (c) => {
+            ed.text.color = c;
+            renderStickerCanvas();
+        });
+
+        setStickerEditorTool('draw');
+        renderStickerCanvas();
+        el('#sticker-editor-dialog')?.showModal();
+    } catch (error) {
+        showToast(error.message || 'Gagal membuka gambar stiker.', true);
+    }
+}
+
+function exportStickerDataUrl() {
+    const out = document.createElement('canvas');
+    out.width = 256;
+    out.height = 256;
+    renderStickerCanvas(out);
+    const webp = out.toDataURL('image/webp', 0.86);
+    if (webp.startsWith('data:image/webp')) return webp;
+    return out.toDataURL('image/png');
+}
+
+function openStickerPreview(sticker) {
+    const dialog = el('#sticker-preview-dialog');
+    const img = el('#sticker-preview-img');
+    const favBtn = el('#sticker-add-favorite');
+    const note = el('#sticker-preview-note');
+    if (!dialog || !img || !favBtn) return;
+
+    stickerState.previewSticker = sticker;
+    img.src = sticker.dataUrl;
+
+    const alreadySaved = stickerState.list.some((item) => item.dataUrl === sticker.dataUrl || item.id === sticker.id);
+    favBtn.disabled = alreadySaved;
+    favBtn.textContent = alreadySaved ? 'Sudah di Favorit' : 'Tambahkan ke Favorit';
+    if (note) {
+        note.textContent = alreadySaved
+            ? 'Stiker ini sudah ada di daftar stiker favoritmu.'
+            : 'Simpan stiker ini ke daftar favorit agar bisa dipakai kapan saja.';
+    }
+    dialog.showModal();
+}
+
+function bindStickerSystem() {
+    renderStickerGrids();
+
+    for (const target of ['room', 'private']) {
+        const btn = el(`#${target}-sticker-button`);
+        const picker = el(`#${target}-sticker-picker`);
+        if (!btn || !picker) continue;
+
+        btn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const isOpen = !picker.hidden;
+            closeAllAttachMenus();
+            if (!isOpen) {
+                stickerState.activeTarget = target;
+                picker.hidden = false;
+                btn.setAttribute('aria-expanded', 'true');
+            }
+        });
+    }
+
+    el('#sticker-image-input')?.addEventListener('change', (event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            showToast('Pilih file gambar (PNG, JPG, WebP, dll).', true);
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (typeof reader.result === 'string') {
+                void openStickerEditor({ baseDataUrl: reader.result });
+            }
+        };
+        reader.readAsDataURL(file);
+    });
+
+    el('#sticker-ctx-edit')?.addEventListener('click', () => {
+        const sticker = stickerState.list.find((item) => item.id === stickerState.contextStickerId);
+        hideStickerContextMenu();
+        closeAllStickerPickers();
+        if (!sticker) return;
+        void openStickerEditor({
+            baseDataUrl: sticker.baseDataUrl || sticker.dataUrl,
+            editingSticker: sticker,
+        });
+    });
+
+    el('#sticker-ctx-delete')?.addEventListener('click', () => {
+        const id = stickerState.contextStickerId;
+        hideStickerContextMenu();
+        if (!id) return;
+        stickerState.list = stickerState.list.filter((item) => item.id !== id);
+        saveStickers();
+        renderStickerGrids();
+        showToast('Stiker dihapus.');
+    });
+
+    el('#sticker-tab-draw')?.addEventListener('click', () => setStickerEditorTool('draw'));
+    el('#sticker-tab-text')?.addEventListener('click', () => setStickerEditorTool('text'));
+
+    el('#sticker-brush-size')?.addEventListener('input', (event) => {
+        stickerState.editor.drawSize = Number(event.currentTarget.value) || 10;
+    });
+
+    el('#sticker-undo-draw')?.addEventListener('click', () => {
+        stickerState.editor.strokes.pop();
+        renderStickerCanvas();
+    });
+
+    el('#sticker-clear-draw')?.addEventListener('click', () => {
+        stickerState.editor.strokes = [];
+        renderStickerCanvas();
+    });
+
+    el('#sticker-text-input')?.addEventListener('input', (event) => {
+        stickerState.editor.text.value = event.currentTarget.value;
+        renderStickerCanvas();
+    });
+
+    el('#sticker-text-size')?.addEventListener('input', (event) => {
+        stickerState.editor.text.size = Number(event.currentTarget.value) || 46;
+        renderStickerCanvas();
+    });
+
+    const canvas = el('#sticker-editor-canvas');
+    if (canvas) {
+        const getCanvasPoint = (event) => {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: ((event.clientX - rect.left) / rect.width) * 512,
+                y: ((event.clientY - rect.top) / rect.height) * 512,
+            };
+        };
+
+        canvas.addEventListener('pointerdown', (event) => {
+            canvas.setPointerCapture(event.pointerId);
+            const pt = getCanvasPoint(event);
+            const ed = stickerState.editor;
+            if (ed.tool === 'draw') {
+                ed.currentStroke = {
+                    color: ed.drawColor,
+                    size: ed.drawSize,
+                    points: [pt],
+                };
+                renderStickerCanvas();
+            } else if (ed.text.value.trim()) {
+                ed.draggingText = true;
+                ed.dragOffsetX = pt.x - ed.text.x;
+                ed.dragOffsetY = pt.y - ed.text.y;
+            }
+        });
+
+        canvas.addEventListener('pointermove', (event) => {
+            const ed = stickerState.editor;
+            const pt = getCanvasPoint(event);
+            if (ed.tool === 'draw' && ed.currentStroke) {
+                ed.currentStroke.points.push(pt);
+                renderStickerCanvas();
+            } else if (ed.tool === 'text' && ed.draggingText) {
+                ed.text.x = Math.max(40, Math.min(472, pt.x - ed.dragOffsetX));
+                ed.text.y = Math.max(40, Math.min(472, pt.y - ed.dragOffsetY));
+                renderStickerCanvas();
+            }
+        });
+
+        const endPointer = () => {
+            const ed = stickerState.editor;
+            if (ed.currentStroke) {
+                ed.strokes.push(ed.currentStroke);
+                ed.currentStroke = null;
+                renderStickerCanvas();
+            }
+            ed.draggingText = false;
+        };
+
+        canvas.addEventListener('pointerup', endPointer);
+        canvas.addEventListener('pointercancel', endPointer);
+    }
+
+    const editorDialog = el('#sticker-editor-dialog');
+    el('#close-sticker-editor')?.addEventListener('click', () => editorDialog?.close());
+    el('#cancel-sticker-editor')?.addEventListener('click', () => editorDialog?.close());
+    editorDialog?.addEventListener('click', (event) => {
+        if (event.target === editorDialog) editorDialog.close();
+    });
+
+    el('#save-sticker-editor')?.addEventListener('click', () => {
+        const ed = stickerState.editor;
+        const dataUrl = exportStickerDataUrl();
+        if (ed.editingId) {
+            const idx = stickerState.list.findIndex((item) => item.id === ed.editingId);
+            if (idx >= 0) {
+                stickerState.list[idx] = {
+                    ...stickerState.list[idx],
+                    dataUrl,
+                    baseDataUrl: ed.baseDataUrl,
+                    strokes: JSON.parse(JSON.stringify(ed.strokes)),
+                    text: { ...ed.text },
+                };
+            }
+            showToast('Stiker berhasil diperbarui.');
+        } else {
+            stickerState.list.unshift({
+                id: crypto.randomUUID(),
+                dataUrl,
+                baseDataUrl: ed.baseDataUrl,
+                strokes: JSON.parse(JSON.stringify(ed.strokes)),
+                text: { ...ed.text },
+                createdAt: Date.now(),
+            });
+            showToast('Stiker berhasil dibuat.');
+        }
+        saveStickers();
+        renderStickerGrids();
+        editorDialog?.close();
+    });
+
+    const previewDialog = el('#sticker-preview-dialog');
+    el('#close-sticker-preview')?.addEventListener('click', () => previewDialog?.close());
+    el('#sticker-preview-close')?.addEventListener('click', () => previewDialog?.close());
+    previewDialog?.addEventListener('click', (event) => {
+        if (event.target === previewDialog) previewDialog.close();
+    });
+    el('#sticker-add-favorite')?.addEventListener('click', () => {
+        const st = stickerState.previewSticker;
+        if (!st) return;
+        if (!stickerState.list.some((item) => item.dataUrl === st.dataUrl)) {
+            stickerState.list.unshift({
+                id: st.id || crypto.randomUUID(),
+                dataUrl: st.dataUrl,
+                baseDataUrl: st.dataUrl,
+                strokes: [],
+                text: { value: '', color: '#ffffff', size: 46, x: 256, y: 420 },
+                createdAt: Date.now(),
+            });
+            saveStickers();
+            renderStickerGrids();
+        }
+        previewDialog?.close();
+        showToast('Stiker ditambahkan ke favorit.');
+    });
+
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest('.sticker-wrapper') && !event.target.closest('#sticker-context-menu')) {
+            closeAllStickerPickers();
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            closeAllStickerPickers();
+        }
     });
 }
 

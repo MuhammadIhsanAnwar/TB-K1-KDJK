@@ -321,6 +321,28 @@
                                             </div>
                                         </div>
 
+                                        <div class="sticker-wrapper">
+                                            <button
+                                                id="room-sticker-button"
+                                                class="sticker-button"
+                                                type="button"
+                                                aria-label="Stiker"
+                                                aria-expanded="false"
+                                                aria-controls="room-sticker-picker"
+                                                title="Stiker"
+                                            >
+                                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4H7a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h1"/><path d="M19 14V9a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4h5l5-6Z"/><path d="M14 20v-4a2 2 0 0 1 2-2h3"/></svg>
+                                            </button>
+
+                                            <div id="room-sticker-picker" class="sticker-picker" hidden>
+                                                <div class="sticker-picker-header">
+                                                    <strong>Stiker</strong>
+                                                    <small>Klik kanan / tahan untuk edit</small>
+                                                </div>
+                                                <div id="room-sticker-grid" class="sticker-grid"></div>
+                                            </div>
+                                        </div>
+
                                         <input
                                             id="chat-input"
                                             name="body"
@@ -481,6 +503,28 @@
                                             </span>
                                             <span>Buka kamera</span>
                                         </button>
+                                    </div>
+                                </div>
+
+                                <div class="sticker-wrapper">
+                                    <button
+                                        id="private-sticker-button"
+                                        class="sticker-button"
+                                        type="button"
+                                        aria-label="Stiker"
+                                        aria-expanded="false"
+                                        aria-controls="private-sticker-picker"
+                                        title="Stiker"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4H7a4 4 0 0 0-4 4v8a4 4 0 0 0 4 4h1"/><path d="M19 14V9a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4h5l5-6Z"/><path d="M14 20v-4a2 2 0 0 1 2-2h3"/></svg>
+                                    </button>
+
+                                    <div id="private-sticker-picker" class="sticker-picker" hidden>
+                                        <div class="sticker-picker-header">
+                                            <strong>Stiker</strong>
+                                            <small>Klik kanan / tahan untuk edit</small>
+                                        </div>
+                                        <div id="private-sticker-grid" class="sticker-grid"></div>
                                     </div>
                                 </div>
 
@@ -796,6 +840,94 @@
             <div class="app-confirm-actions">
                 <button id="app-confirm-reject" class="button button-outline" type="button">Tidak</button>
                 <button id="app-confirm-accept" class="button button-primary" type="button">Terima</button>
+            </div>
+        </div>
+    </dialog>
+
+    <input id="sticker-image-input" type="file" accept="image/*" hidden>
+
+    <div id="sticker-context-menu" class="sticker-context-menu" role="menu" hidden>
+        <button id="sticker-ctx-edit" type="button" role="menuitem">Edit stiker</button>
+        <button id="sticker-ctx-delete" type="button" role="menuitem" class="is-danger">Hapus</button>
+    </div>
+
+    <dialog id="sticker-editor-dialog" class="qr-dialog sticker-editor-dialog" aria-labelledby="sticker-editor-title">
+        <div class="qr-dialog-card sticker-editor-card">
+            <button
+                id="close-sticker-editor"
+                class="dialog-close"
+                type="button"
+                aria-label="Tutup editor stiker"
+            >
+                ×
+            </button>
+
+            <span class="eyebrow">STIKER</span>
+            <h2 id="sticker-editor-title">Edit Stiker</h2>
+
+            <div class="sticker-editor-stage">
+                <canvas id="sticker-editor-canvas" width="512" height="512"></canvas>
+            </div>
+
+            <div class="sticker-editor-tools">
+                <div class="sticker-tool-tabs" role="tablist">
+                    <button id="sticker-tab-draw" class="button button-small is-active" type="button" role="tab" aria-selected="true">
+                        Coret-coret
+                    </button>
+                    <button id="sticker-tab-text" class="button button-small" type="button" role="tab" aria-selected="false">
+                        Tambahkan Teks
+                    </button>
+                </div>
+
+                <div id="sticker-panel-draw" class="sticker-tool-panel">
+                    <div class="sticker-color-row" id="sticker-draw-colors" aria-label="Warna kuas"></div>
+                    <div class="sticker-range-row">
+                        <label for="sticker-brush-size">Ukuran kuas</label>
+                        <input id="sticker-brush-size" type="range" min="4" max="28" value="10">
+                        <button id="sticker-undo-draw" class="button button-outline button-small" type="button">Undo</button>
+                        <button id="sticker-clear-draw" class="button button-quiet button-small" type="button">Hapus</button>
+                    </div>
+                </div>
+
+                <div id="sticker-panel-text" class="sticker-tool-panel" hidden>
+                    <input
+                        id="sticker-text-input"
+                        type="text"
+                        maxlength="40"
+                        autocomplete="off"
+                        placeholder="Ketik teks stiker (geser di gambar)..."
+                    >
+                    <div class="sticker-color-row" id="sticker-text-colors" aria-label="Warna teks"></div>
+                    <div class="sticker-range-row">
+                        <label for="sticker-text-size">Ukuran teks</label>
+                        <input id="sticker-text-size" type="range" min="24" max="84" value="46">
+                    </div>
+                </div>
+            </div>
+
+            <div class="username-actions">
+                <button id="cancel-sticker-editor" class="button button-outline" type="button">Batal</button>
+                <button id="save-sticker-editor" class="button button-primary" type="button">Simpan Stiker</button>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="sticker-preview-dialog" class="qr-dialog app-confirm-dialog" aria-labelledby="sticker-preview-title">
+        <div class="qr-dialog-card app-confirm-card sticker-preview-card">
+            <button
+                id="close-sticker-preview"
+                class="dialog-close"
+                type="button"
+                aria-label="Tutup"
+            >
+                ×
+            </button>
+            <img id="sticker-preview-img" class="sticker-preview-img" src="" alt="Pratinjau stiker">
+            <h2 id="sticker-preview-title">Stiker</h2>
+            <p id="sticker-preview-note">Simpan stiker ini ke daftar favorit agar bisa dipakai kapan saja.</p>
+            <div class="app-confirm-actions">
+                <button id="sticker-preview-close" class="button button-outline" type="button">Tutup</button>
+                <button id="sticker-add-favorite" class="button button-primary" type="button">Tambahkan ke Favorit</button>
             </div>
         </div>
     </dialog>

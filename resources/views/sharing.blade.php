@@ -639,9 +639,9 @@
 
                                     <button
                                         id="camera-mirror"
-                                        class="camera-side-btn is-active"
+                                        class="camera-side-btn"
                                         type="button"
-                                        aria-pressed="true"
+                                        aria-pressed="false"
                                         aria-label="Balik horizontal (mirror)"
                                         title="Balik horizontal (mirror)"
                                     >

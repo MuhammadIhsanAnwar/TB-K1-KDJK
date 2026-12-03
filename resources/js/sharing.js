@@ -4823,7 +4823,12 @@ const cameraState = {
     stream: null,
     facingMode: 'environment',
     target: 'room',
+    mode: 'photo',
     capturedFile: null,
+    mediaRecorder: null,
+    recordedChunks: [],
+    recTimer: null,
+    recStartedAt: 0,
 };
 
 function closeAllAttachMenus() {
@@ -4893,6 +4898,18 @@ function bindAttachMenus() {
 }
 
 function stopCameraStream() {
+    if (cameraState.mediaRecorder && cameraState.mediaRecorder.state !== 'inactive') {
+        try {
+            cameraState.mediaRecorder.stop();
+        } catch {
+            // Abaikan jika sudah berhenti.
+        }
+    }
+    cameraState.mediaRecorder = null;
+    if (cameraState.recTimer) {
+        clearInterval(cameraState.recTimer);
+        cameraState.recTimer = null;
+    }
     if (cameraState.stream) {
         for (const track of cameraState.stream.getTracks()) {
             track.stop();
@@ -4905,36 +4922,99 @@ function stopCameraStream() {
 
 function resetCameraPreviewUi() {
     cameraState.capturedFile = null;
+    cameraState.recordedChunks = [];
+    if (cameraState.recTimer) {
+        clearInterval(cameraState.recTimer);
+        cameraState.recTimer = null;
+    }
+
     const preview = el('#camera-preview');
     const snapshot = el('#camera-snapshot');
-    if (snapshot?.src?.startsWith('blob:')) {
-        URL.revokeObjectURL(snapshot.src);
-    }
+    const playback = el('#camera-video-playback');
+
+    if (snapshot?.src?.startsWith('blob:')) URL.revokeObjectURL(snapshot.src);
+    if (playback?.src?.startsWith('blob:')) URL.revokeObjectURL(playback.src);
+
     if (preview) preview.hidden = false;
     if (snapshot) {
         snapshot.hidden = true;
         snapshot.removeAttribute('src');
     }
-    if (el('#camera-capture')) el('#camera-capture').hidden = false;
+    if (playback) {
+        playback.pause();
+        playback.hidden = true;
+        playback.removeAttribute('src');
+    }
+
+    if (el('#camera-rec-badge')) el('#camera-rec-badge').hidden = true;
+    if (el('#camera-rec-timer')) el('#camera-rec-timer').textContent = '0:00';
+    if (el('#camera-error')) {
+        el('#camera-error').hidden = true;
+        el('#camera-error').textContent = '';
+    }
+
+    const actionBtn = el('#camera-action-button');
+    if (actionBtn) {
+        actionBtn.hidden = false;
+        actionBtn.classList.remove('is-recording');
+        actionBtn.classList.toggle('is-video', cameraState.mode === 'video');
+        actionBtn.setAttribute('aria-label', cameraState.mode === 'video' ? 'Rekam video' : 'Ambil foto');
+        actionBtn.title = cameraState.mode === 'video' ? 'Rekam video' : 'Ambil foto';
+    }
     if (el('#camera-switch')) el('#camera-switch').hidden = false;
-    if (el('#camera-retake')) el('#camera-retake').hidden = true;
-    if (el('#camera-send')) el('#camera-send').hidden = true;
+    if (el('#camera-review-controls')) el('#camera-review-controls').hidden = true;
+    const modeSwitch = el('.camera-mode-switch');
+    if (modeSwitch) modeSwitch.hidden = false;
+}
+
+function setCameraMode(mode) {
+    if (cameraState.mediaRecorder?.state === 'recording') return;
+    const changed = cameraState.mode !== mode;
+    cameraState.mode = mode;
+
+    const photoBtn = el('#camera-mode-photo');
+    const videoBtn = el('#camera-mode-video');
+    const isVideo = mode === 'video';
+
+    photoBtn?.classList.toggle('is-active', !isVideo);
+    videoBtn?.classList.toggle('is-active', isVideo);
+    photoBtn?.setAttribute('aria-selected', String(!isVideo));
+    videoBtn?.setAttribute('aria-selected', String(isVideo));
+
+    const actionBtn = el('#camera-action-button');
+    if (actionBtn) {
+        actionBtn.classList.toggle('is-video', isVideo);
+        actionBtn.setAttribute('aria-label', isVideo ? 'Rekam video' : 'Ambil foto');
+        actionBtn.title = isVideo ? 'Rekam video' : 'Ambil foto';
+    }
+
+    const panel = el('#camera-panel');
+    if (changed && panel && !panel.hidden && !cameraState.capturedFile) {
+        void startCameraStream();
+    }
 }
 
 async function startCameraStream() {
     stopCameraStream();
     const errorEl = el('#camera-error');
-    if (errorEl) errorEl.textContent = '';
+    if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+    }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-        if (errorEl) errorEl.textContent = 'Browser tidak mendukung akses kamera langsung.';
+        if (errorEl) {
+            errorEl.textContent = 'Browser tidak mendukung akses kamera langsung.';
+            errorEl.hidden = false;
+        }
         return false;
     }
 
+    const wantAudio = cameraState.mode === 'video';
     try {
         cameraState.stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: { ideal: cameraState.facingMode } },
-            audio: false,
+            audio: wantAudio,
         });
     } catch {
         try {
@@ -4945,6 +5025,7 @@ async function startCameraStream() {
         } catch (err) {
             if (errorEl) {
                 errorEl.textContent = `Tidak dapat membuka kamera: ${err?.message || 'izin ditolak'}.`;
+                errorEl.hidden = false;
             }
             return false;
         }
@@ -4958,6 +5039,13 @@ async function startCameraStream() {
     return true;
 }
 
+function closeCameraPanel() {
+    const panel = el('#camera-panel');
+    if (panel) panel.hidden = true;
+    stopCameraStream();
+    resetCameraPreviewUi();
+}
+
 async function openCameraDialog(target) {
     if (target === 'room' && !state.room) {
         showToast('Masuk atau buat room terlebih dahulu.', true);
@@ -4969,11 +5057,21 @@ async function openCameraDialog(target) {
     }
 
     cameraState.target = target;
+    cameraState.mode = 'photo';
+    setCameraMode('photo');
     resetCameraPreviewUi();
-    const dialog = el('#camera-dialog');
-    if (!dialog) return;
-    dialog.showModal();
+    const panel = el('#camera-panel');
+    if (!panel) return;
+    panel.hidden = false;
     await startCameraStream();
+}
+
+function showCameraReviewState() {
+    if (el('#camera-action-button')) el('#camera-action-button').hidden = true;
+    if (el('#camera-switch')) el('#camera-switch').hidden = true;
+    if (el('#camera-review-controls')) el('#camera-review-controls').hidden = false;
+    const modeSwitch = el('.camera-mode-switch');
+    if (modeSwitch) modeSwitch.hidden = true;
 }
 
 function captureCameraPhoto() {
@@ -5003,32 +5101,128 @@ function captureCameraPhoto() {
             snapshot.hidden = false;
         }
         preview.hidden = true;
-        if (el('#camera-capture')) el('#camera-capture').hidden = true;
-        if (el('#camera-switch')) el('#camera-switch').hidden = true;
-        if (el('#camera-retake')) el('#camera-retake').hidden = false;
-        if (el('#camera-send')) el('#camera-send').hidden = false;
+        showCameraReviewState();
     }, 'image/jpeg', 0.92);
 }
 
-function bindCameraDialog() {
-    const dialog = el('#camera-dialog');
-    if (!dialog) return;
+function startCameraVideoRecording() {
+    if (!cameraState.stream) {
+        showToast('Kamera belum siap.', true);
+        return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+        showToast('Browser tidak mendukung perekaman video.', true);
+        return;
+    }
 
-    el('#close-camera')?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) dialog.close();
-    });
-    dialog.addEventListener('close', () => {
-        stopCameraStream();
-        resetCameraPreviewUi();
-    });
+    const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+        'video/mp4',
+    ];
+    const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+
+    cameraState.recordedChunks = [];
+    try {
+        cameraState.mediaRecorder = new MediaRecorder(
+            cameraState.stream,
+            mimeType ? { mimeType } : undefined,
+        );
+    } catch (err) {
+        showToast(`Gagal memulai rekaman video: ${err?.message || 'tidak didukung'}`, true);
+        return;
+    }
+
+    cameraState.mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+            cameraState.recordedChunks.push(event.data);
+        }
+    };
+
+    cameraState.mediaRecorder.onstop = () => {
+        if (cameraState.recTimer) {
+            clearInterval(cameraState.recTimer);
+            cameraState.recTimer = null;
+        }
+        if (el('#camera-rec-badge')) el('#camera-rec-badge').hidden = true;
+
+        const panel = el('#camera-panel');
+        if (!panel || panel.hidden || !cameraState.recordedChunks.length) return;
+
+        const outType = cameraState.mediaRecorder?.mimeType || 'video/webm';
+        const ext = outType.includes('mp4') ? 'mp4' : 'webm';
+        const blob = new Blob(cameraState.recordedChunks, { type: outType });
+        if (blob.size > MAX_FILE_SIZE) {
+            showToast('Ukuran video melebihi batas 100 MB.', true);
+            resetCameraPreviewUi();
+            return;
+        }
+
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        cameraState.capturedFile = new File([blob], `video-${stamp}.${ext}`, { type: outType });
+
+        const preview = el('#camera-preview');
+        const playback = el('#camera-video-playback');
+        if (preview) preview.hidden = true;
+        if (playback) {
+            playback.src = URL.createObjectURL(blob);
+            playback.hidden = false;
+        }
+        showCameraReviewState();
+    };
+
+    cameraState.recStartedAt = Date.now();
+    if (el('#camera-rec-timer')) el('#camera-rec-timer').textContent = '0:00';
+    if (el('#camera-rec-badge')) el('#camera-rec-badge').hidden = false;
+    if (el('#camera-switch')) el('#camera-switch').hidden = true;
+    const modeSwitch = el('.camera-mode-switch');
+    if (modeSwitch) modeSwitch.hidden = true;
+
+    const actionBtn = el('#camera-action-button');
+    if (actionBtn) {
+        actionBtn.classList.add('is-recording');
+        actionBtn.setAttribute('aria-label', 'Hentikan rekaman video');
+        actionBtn.title = 'Hentikan rekaman';
+    }
+
+    cameraState.recTimer = setInterval(() => {
+        const secs = Math.floor((Date.now() - cameraState.recStartedAt) / 1000);
+        if (el('#camera-rec-timer')) el('#camera-rec-timer').textContent = formatDuration(secs);
+    }, 500);
+
+    cameraState.mediaRecorder.start(250);
+}
+
+function stopCameraVideoRecording() {
+    if (cameraState.mediaRecorder && cameraState.mediaRecorder.state === 'recording') {
+        cameraState.mediaRecorder.stop();
+    }
+}
+
+function bindCameraDialog() {
+    const panel = el('#camera-panel');
+    if (!panel) return;
+
+    el('#close-camera')?.addEventListener('click', closeCameraPanel);
+
+    el('#camera-mode-photo')?.addEventListener('click', () => setCameraMode('photo'));
+    el('#camera-mode-video')?.addEventListener('click', () => setCameraMode('video'));
 
     el('#camera-switch')?.addEventListener('click', () => {
         cameraState.facingMode = cameraState.facingMode === 'environment' ? 'user' : 'environment';
         void startCameraStream();
     });
 
-    el('#camera-capture')?.addEventListener('click', captureCameraPhoto);
+    el('#camera-action-button')?.addEventListener('click', () => {
+        if (cameraState.mode === 'photo') {
+            captureCameraPhoto();
+        } else if (cameraState.mediaRecorder?.state === 'recording') {
+            stopCameraVideoRecording();
+        } else {
+            startCameraVideoRecording();
+        }
+    });
 
     el('#camera-retake')?.addEventListener('click', () => {
         resetCameraPreviewUi();
@@ -5038,13 +5232,19 @@ function bindCameraDialog() {
         const file = cameraState.capturedFile;
         const target = cameraState.target;
         if (!file) return;
-        dialog.close();
+        closeCameraPanel();
 
         if (target === 'private') {
             state.privateSelectedFile = file;
             sendPrivateFileRequest();
         } else {
             handleRoomFilePicked(file);
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !panel.hidden) {
+            closeCameraPanel();
         }
     });
 }

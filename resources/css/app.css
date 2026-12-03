@@ -1351,6 +1351,7 @@ h1, h2, h3 {
 }
 
 .room-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
 }
@@ -2820,6 +2821,260 @@ h1, h2, h3 {
 
 .chat-video-player {
     background: #0b141e;
+}
+
+/* --- Kamera Fullscreen di Box Kanan + Sidebar Foto/Video --- */
+.camera-panel:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 128px;
+    border-radius: inherit;
+    overflow: hidden;
+    background: #0b1117;
+    animation: action-pop 0.18s ease;
+}
+
+.camera-stage-full {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    background: #070b0f;
+    overflow: hidden;
+}
+
+.camera-stage-full .camera-preview,
+.camera-stage-full .camera-snapshot,
+.camera-stage-full .camera-video-playback {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.camera-stage-full .camera-video-playback {
+    object-fit: contain;
+    background: #000;
+}
+
+.camera-close-btn {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    z-index: 3;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 50%;
+    color: #fff;
+    background: rgba(15, 23, 32, 0.6);
+    backdrop-filter: blur(8px);
+    font-size: 22px;
+    line-height: 1;
+    transition: background 0.16s ease, transform 0.15s ease;
+}
+
+.camera-close-btn:hover {
+    background: rgba(15, 23, 32, 0.85);
+    transform: scale(1.06);
+}
+
+.camera-rec-badge {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    color: #fff;
+    background: rgba(15, 23, 32, 0.72);
+    backdrop-filter: blur(8px);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.camera-rec-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #ef4444;
+    animation: voice-pulse 1s ease-in-out infinite;
+}
+
+.camera-error {
+    position: relative;
+    z-index: 2;
+    max-width: 320px;
+    margin: 0;
+    padding: 14px 18px;
+    border-radius: 14px;
+    color: #fecaca;
+    background: rgba(127, 29, 29, 0.65);
+    text-align: center;
+    font-size: 13px;
+}
+
+.camera-sidebar {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 12px;
+    border-left: 1px solid var(--soft-border);
+    background: var(--soft-surface-2);
+}
+
+.camera-mode-switch {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--soft-surface);
+    border: 1px solid var(--soft-border);
+}
+
+.camera-mode-btn {
+    width: 100%;
+    padding: 8px 6px;
+    border: 0;
+    border-radius: 10px;
+    color: var(--soft-ink-2);
+    background: transparent;
+    font-size: 12px;
+    font-weight: 650;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.camera-mode-btn.is-active {
+    color: #fff;
+    background: var(--soft-accent);
+}
+
+.camera-sidebar-controls {
+    display: grid;
+    justify-items: center;
+    gap: 18px;
+}
+
+.camera-shutter-btn {
+    width: 64px;
+    height: 64px;
+    padding: 5px;
+    border: 3px solid var(--soft-ink);
+    border-radius: 50%;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    transition: transform 0.14s ease, border-color 0.16s ease;
+}
+
+.camera-shutter-btn:hover {
+    transform: scale(1.05);
+}
+
+.camera-shutter-btn:active {
+    transform: scale(0.95);
+}
+
+.camera-shutter-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--soft-ink);
+    transition: border-radius 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+.camera-shutter-btn.is-video {
+    border-color: #ef4444;
+}
+
+.camera-shutter-btn.is-video .camera-shutter-inner {
+    background: #ef4444;
+}
+
+.camera-shutter-btn.is-video.is-recording .camera-shutter-inner {
+    border-radius: 8px;
+    transform: scale(0.54);
+}
+
+.camera-side-btn {
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--soft-border-strong);
+    border-radius: 50%;
+    color: var(--soft-ink-2);
+    background: var(--soft-surface);
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.camera-side-btn:hover {
+    color: var(--soft-accent);
+    background: var(--soft-surface-hover);
+}
+
+.camera-side-btn svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.camera-review-controls {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+}
+
+.camera-review-controls .button {
+    width: 100%;
+}
+
+@media (max-width: 760px) {
+    .camera-panel:not([hidden]) {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(260px, 1fr) auto;
+    }
+
+    .camera-sidebar {
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-left: 0;
+        border-top: 1px solid var(--soft-border);
+    }
+
+    .camera-mode-switch {
+        grid-template-columns: 1fr 1fr;
+        width: auto;
+    }
+
+    .camera-sidebar-controls {
+        grid-auto-flow: column;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .camera-review-controls {
+        grid-auto-flow: column;
+        width: auto;
+    }
 }
 
 /* --- Responsif --- */

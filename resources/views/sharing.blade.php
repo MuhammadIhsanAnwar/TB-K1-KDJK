@@ -567,6 +567,85 @@
                                 </button>
                             </form>
                         </section>
+
+                        <section id="camera-panel" class="camera-panel" aria-label="Kamera" hidden>
+                            <div class="camera-stage-full">
+                                <button
+                                    id="close-camera"
+                                    class="camera-close-btn"
+                                    type="button"
+                                    aria-label="Tutup kamera"
+                                    title="Tutup kamera"
+                                >
+                                    ×
+                                </button>
+
+                                <div id="camera-rec-badge" class="camera-rec-badge" hidden>
+                                    <span class="camera-rec-dot" aria-hidden="true"></span>
+                                    <span id="camera-rec-timer">0:00</span>
+                                </div>
+
+                                <video id="camera-preview" class="camera-preview" autoplay playsinline muted></video>
+                                <img id="camera-snapshot" class="camera-snapshot" alt="Pratinjau foto" hidden>
+                                <video id="camera-video-playback" class="camera-video-playback" controls playsinline hidden></video>
+
+                                <p id="camera-error" class="camera-error" aria-live="polite" hidden></p>
+                            </div>
+
+                            <aside class="camera-sidebar">
+                                <div class="camera-mode-switch" role="tablist" aria-label="Mode kamera">
+                                    <button
+                                        id="camera-mode-photo"
+                                        class="camera-mode-btn is-active"
+                                        type="button"
+                                        role="tab"
+                                        aria-selected="true"
+                                    >
+                                        Foto
+                                    </button>
+                                    <button
+                                        id="camera-mode-video"
+                                        class="camera-mode-btn"
+                                        type="button"
+                                        role="tab"
+                                        aria-selected="false"
+                                    >
+                                        Video
+                                    </button>
+                                </div>
+
+                                <div class="camera-sidebar-controls">
+                                    <button
+                                        id="camera-action-button"
+                                        class="camera-shutter-btn"
+                                        type="button"
+                                        aria-label="Ambil foto"
+                                        title="Ambil foto"
+                                    >
+                                        <span class="camera-shutter-inner"></span>
+                                    </button>
+
+                                    <button
+                                        id="camera-switch"
+                                        class="camera-side-btn"
+                                        type="button"
+                                        aria-label="Balik kamera"
+                                        title="Balik kamera"
+                                    >
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
+                                    </button>
+                                </div>
+
+                                <div id="camera-review-controls" class="camera-review-controls" hidden>
+                                    <button id="camera-retake" class="button button-outline button-small" type="button">
+                                        Ulangi
+                                    </button>
+                                    <button id="camera-send" class="button button-primary button-small" type="button">
+                                        Kirim
+                                    </button>
+                                </div>
+                            </aside>
+                        </section>
                     </section>
                 </div>
             </section>
@@ -789,44 +868,6 @@
                     </button>
                 </div>
             </form>
-        </div>
-    </dialog>
-
-    <dialog id="camera-dialog" class="qr-dialog camera-dialog" aria-labelledby="camera-dialog-title">
-        <div class="qr-dialog-card camera-dialog-card">
-            <button
-                id="close-camera"
-                class="dialog-close"
-                type="button"
-                aria-label="Tutup kamera"
-            >
-                ×
-            </button>
-
-            <span class="eyebrow">KAMERA</span>
-            <h2 id="camera-dialog-title">Ambil foto</h2>
-
-            <div class="camera-stage">
-                <video id="camera-preview" class="camera-preview" autoplay playsinline muted></video>
-                <img id="camera-snapshot" class="camera-snapshot" alt="Pratinjau foto" hidden>
-            </div>
-
-            <p id="camera-error" class="username-error" aria-live="polite"></p>
-
-            <div class="camera-actions">
-                <button id="camera-switch" class="button button-outline button-small" type="button">
-                    Balik kamera
-                </button>
-                <button id="camera-capture" class="button button-primary" type="button">
-                    Ambil foto
-                </button>
-                <button id="camera-retake" class="button button-outline" type="button" hidden>
-                    Ulangi
-                </button>
-                <button id="camera-send" class="button button-primary" type="button" hidden>
-                    Kirim foto
-                </button>
-            </div>
         </div>
     </dialog>
 

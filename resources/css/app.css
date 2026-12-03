@@ -2795,6 +2795,27 @@ h1, h2, h3 {
     border-radius: 18px;
 }
 
+/* --- Foto di dalam gelembung chat --- */
+.message-bubble.is-image {
+    padding: 5px;
+}
+
+.chat-image-link {
+    display: block;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.chat-image-img {
+    display: block;
+    max-width: min(260px, 64vw);
+    max-height: 260px;
+    width: auto;
+    height: auto;
+    object-fit: cover;
+    border-radius: 12px;
+}
+
 /* --- Responsif --- */
 @media (max-width: 760px) {
     .topbar { height: 62px; }

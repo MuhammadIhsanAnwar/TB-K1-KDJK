@@ -108,6 +108,7 @@ const state = {
     privateFileTransfers: new Map(),
     voiceRecorder: null,
     voiceNoteUrls: new Map(),
+    chatImageUrls: new Map(),
     incomingVoiceNotes: new Map(),
     call: null,
 };
@@ -823,6 +824,36 @@ function handlePrivateFileControl(userId, frame) {
 
         if (!current || current.direction !== 'outgoing') return;
 
+        if (isImageMimeType(current.mime_type, current.file_name) && current.file) {
+            const imageUrl = URL.createObjectURL(current.file);
+            const message = {
+                id: `img-${current.id}`,
+                user_id: state.user.id,
+                user_name: state.user.name,
+                body: `[Foto] ${current.file_name}`,
+                kind: 'image',
+                image: { name: current.file_name },
+                created_at: new Date().toISOString(),
+            };
+            state.chatImageUrls.set(message.id, imageUrl);
+            if (!state.privateMessages.has(message.id)) {
+                state.privateMessages.add(message.id);
+                if (state.selectedPrivateUser?.id === String(current.receiverId)) {
+                    state.privateMessageHistory.push(message);
+                    state.privateMessageHistory = state.privateMessageHistory.slice(-100);
+                    renderPrivateMessage(message);
+                    savePrivateMessages();
+                } else {
+                    const history = state.privateHistoryByUser.get(String(current.receiverId)) ?? [];
+                    history.push(message);
+                    state.privateHistoryByUser.set(String(current.receiverId), history.slice(-100));
+                }
+            }
+            state.privateFileTransfers.delete(current.id);
+            renderPrivateFileTransfers();
+            return;
+        }
+
         current.status = 'completed';
         current.percent = 100;
         renderPrivateFileTransfers();
@@ -1092,14 +1123,34 @@ async function receivePrivateFileData(peer, data) {
                 type: transfer.mime_type,
             });
 
-            transfer.downloadUrl = URL.createObjectURL(blob);
-            transfer.downloadName = transfer.file_name;
-            transfer.status = 'completed';
-            transfer.percent = 100;
-
             peer.receivingPrivateFile = null;
 
-            renderPrivateFileTransfers();
+            if (isImageMimeType(transfer.mime_type, transfer.file_name)) {
+                const imageUrl = URL.createObjectURL(blob);
+                const senderName = state.privateOnlineUsers.get(transfer.senderId)?.name
+                    || state.selectedPrivateUser?.name
+                    || 'Pengguna';
+                const message = {
+                    id: `img-${transfer.id}`,
+                    user_id: transfer.senderId,
+                    user_name: senderName,
+                    body: `[Foto] ${transfer.file_name}`,
+                    kind: 'image',
+                    image: { name: transfer.file_name },
+                    created_at: new Date().toISOString(),
+                };
+                state.chatImageUrls.set(message.id, imageUrl);
+                addPrivateMessage(message, transfer.senderId);
+                state.privateFileTransfers.delete(transfer.id);
+                renderPrivateFileTransfers();
+            } else {
+                transfer.downloadUrl = URL.createObjectURL(blob);
+                transfer.downloadName = transfer.file_name;
+                transfer.status = 'completed';
+                transfer.percent = 100;
+                renderPrivateFileTransfers();
+                showToast(`File ${transfer.file_name} berhasil diterima.`);
+            }
 
             if (peer.channel?.readyState === 'open') {
                 peer.channel.send(JSON.stringify({
@@ -1107,8 +1158,6 @@ async function receivePrivateFileData(peer, data) {
                     transferId: transfer.id,
                 }));
             }
-
-            showToast(`File ${transfer.file_name} berhasil diterima.`);
         }
 
         return;
@@ -1975,7 +2024,41 @@ function discardIncomingVoiceNotes(context, userId) {
     }
 }
 
+function isImageMimeType(mimeType, fileName = '') {
+    if (typeof mimeType === 'string' && mimeType.toLowerCase().startsWith('image/')) {
+        return true;
+    }
+    return /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(String(fileName || ''));
+}
+
 function renderMessageContent(bubble, message) {
+    if (message.kind === 'image') {
+        bubble.classList.add('is-image');
+        const url = state.chatImageUrls.get(String(message.id));
+        if (!url) {
+            const note = document.createElement('span');
+            note.className = 'voice-unavailable';
+            note.textContent = `Foto ${message.image?.name || ''} · tidak tersedia lagi setelah halaman dimuat ulang`;
+            bubble.append(note);
+            return;
+        }
+
+        const link = document.createElement('a');
+        link.className = 'chat-image-link';
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.title = 'Klik untuk lihat / unduh foto';
+
+        const img = document.createElement('img');
+        img.className = 'chat-image-img';
+        img.src = url;
+        img.alt = message.image?.name || 'Foto';
+        link.append(img);
+        bubble.append(link);
+        return;
+    }
+
     if (message.kind === 'sticker' && typeof message.sticker?.dataUrl === 'string' && message.sticker.dataUrl.startsWith('data:image/')) {
         bubble.classList.add('is-sticker');
         const btn = document.createElement('button');
@@ -3719,6 +3802,8 @@ function receiveTransferRequest(transfer) {
     showToast(`${transfer.sender_name} meminta mengirim ${transfer.file_name}.`);
 }
 
+const sentRoomImageFiles = new WeakSet();
+
 function receiveTransferUpdate(transfer) {
     const current = state.transfers.get(transfer?.id);
     if (
@@ -3727,7 +3812,6 @@ function receiveTransferUpdate(transfer) {
         || String(current.receiver_id) !== String(transfer.receiver_id)
     ) return;
     state.transfers.set(transfer.id, transfer);
-    renderTransfers();
 
     if (transfer.status === 'accepted' && String(transfer.sender_id) === String(state.user.id)) {
         const file = state.files.get(transfer.id);
@@ -3737,6 +3821,33 @@ function receiveTransferUpdate(transfer) {
             showToast(`Permintaan ${transfer.file_name} diterima, tetapi file perlu dipilih ulang.`, true);
         }
     }
+
+    if (transfer.status === 'completed' && String(transfer.sender_id) === String(state.user.id) && isImageMimeType(transfer.mime_type, transfer.file_name)) {
+        const file = state.files.get(transfer.id);
+        if (file && !sentRoomImageFiles.has(file)) {
+            sentRoomImageFiles.add(file);
+            const imageUrl = URL.createObjectURL(file);
+            const message = {
+                id: `img-${transfer.id}`,
+                user_id: state.user.id,
+                user_name: state.user.name,
+                body: `[Foto] ${transfer.file_name}`,
+                kind: 'image',
+                image: { name: transfer.file_name },
+                created_at: new Date().toISOString(),
+            };
+            state.chatImageUrls.set(message.id, imageUrl);
+            addChatMessage(message);
+        }
+        state.transfers.delete(transfer.id);
+        state.transferProgress.delete(transfer.id);
+        state.files.delete(transfer.id);
+        renderTransfers();
+        closePeer(transfer.id);
+        return;
+    }
+
+    renderTransfers();
 
     if (['declined', 'cancelled', 'failed', 'completed'].includes(transfer.status)) {
         closePeer(transfer.id);
@@ -4160,8 +4271,29 @@ async function receiveFileData(peer, data) {
 async function completeReceivedFile(peer) {
     const transfer = peer.transfer;
     const blob = new Blob(peer.chunks, { type: transfer.mime_type || 'application/octet-stream' });
-    const downloadUrl = URL.createObjectURL(blob);
     const safeName = transfer.file_name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'file';
+
+    if (isImageMimeType(transfer.mime_type, safeName)) {
+        const imageUrl = URL.createObjectURL(blob);
+        const message = {
+            id: `img-${transfer.id}`,
+            user_id: transfer.sender_id,
+            user_name: transfer.sender_name,
+            body: `[Foto] ${safeName}`,
+            kind: 'image',
+            image: { name: safeName },
+            created_at: new Date().toISOString(),
+        };
+        state.chatImageUrls.set(message.id, imageUrl);
+        addChatMessage(message);
+        await updateTransfer(transfer.id, 'complete');
+        state.transfers.delete(transfer.id);
+        state.transferProgress.delete(transfer.id);
+        renderTransfers();
+        return;
+    }
+
+    const downloadUrl = URL.createObjectURL(blob);
     setTransferProgress(transfer.id, {
         direction: 'Selesai',
         percent: 100,

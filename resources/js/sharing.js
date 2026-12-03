@@ -4824,7 +4824,7 @@ const cameraState = {
     facingMode: 'environment',
     target: 'room',
     mode: 'photo',
-    mirrored: false,
+    mirrored: true,
     capturedFile: null,
     mediaRecorder: null,
     recordedChunks: [],
@@ -5062,6 +5062,12 @@ async function openCameraDialog(target) {
     cameraState.mode = 'photo';
     setCameraMode('photo');
     resetCameraPreviewUi();
+    el('#camera-preview')?.classList.toggle('is-mirrored', cameraState.mirrored);
+    const mirrorBtn = el('#camera-mirror');
+    if (mirrorBtn) {
+        mirrorBtn.classList.toggle('is-active', cameraState.mirrored);
+        mirrorBtn.setAttribute('aria-pressed', String(cameraState.mirrored));
+    }
     const panel = el('#camera-panel');
     if (!panel) return;
     panel.hidden = false;
@@ -5134,6 +5140,7 @@ function startCameraVideoRecording() {
     let recordStream = cameraState.stream;
     let mirrorRafId = null;
     let mirrorCanvasStream = null;
+    let isRecordingActive = true;
     const preview = el('#camera-preview');
 
     if (cameraState.mirrored && preview && preview.videoWidth && preview.videoHeight && typeof HTMLCanvasElement.prototype.captureStream === 'function') {
@@ -5143,7 +5150,7 @@ function startCameraVideoRecording() {
         const ctx = canvas.getContext('2d');
 
         const drawFrame = () => {
-            if (!cameraState.mediaRecorder || cameraState.mediaRecorder.state === 'inactive') return;
+            if (!isRecordingActive) return;
             ctx.save();
             ctx.translate(canvas.width, 0);
             ctx.scale(-1, 1);
@@ -5152,12 +5159,12 @@ function startCameraVideoRecording() {
             mirrorRafId = requestAnimationFrame(drawFrame);
         };
 
+        drawFrame();
         mirrorCanvasStream = canvas.captureStream(30);
         for (const audioTrack of cameraState.stream.getAudioTracks()) {
             mirrorCanvasStream.addTrack(audioTrack);
         }
         recordStream = mirrorCanvasStream;
-        mirrorRafId = requestAnimationFrame(drawFrame);
     }
 
     cameraState.recordedChunks = [];
@@ -5167,7 +5174,13 @@ function startCameraVideoRecording() {
             mimeType ? { mimeType } : undefined,
         );
     } catch (err) {
+        isRecordingActive = false;
         if (mirrorRafId) cancelAnimationFrame(mirrorRafId);
+        if (mirrorCanvasStream) {
+            for (const track of mirrorCanvasStream.getVideoTracks()) {
+                track.stop();
+            }
+        }
         showToast(`Gagal memulai rekaman video: ${err?.message || 'tidak didukung'}`, true);
         return;
     }
@@ -5179,6 +5192,7 @@ function startCameraVideoRecording() {
     };
 
     cameraState.mediaRecorder.onstop = () => {
+        isRecordingActive = false;
         if (mirrorRafId) {
             cancelAnimationFrame(mirrorRafId);
             mirrorRafId = null;

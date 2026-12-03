@@ -41,8 +41,8 @@
         </div>
     </div>
 
-    <div class="page-shell">
-        <header class="topbar">
+    <header class="topbar">
+        <div class="topbar-inner">
             <a class="brand" href="/" aria-label="NonovShare - beranda">
                 <img class="brand-logo" width="43" height="43" src="{{ asset('images/logo-ikon.png') }}" alt="" aria-hidden="true">
                 <span class="audiowide-regular">NonovShare</span>
@@ -70,14 +70,16 @@
                     aria-label="Ubah username"
                 ></button>
             </div>
-        </header>
+        </div>
+    </header>
 
+    <div class="page-shell">
         <main>
             <section id="workspace" class="workspace">
                 <div class="welcome-row">
                     <div>
                         <span class="eyebrow">BERBAGI LANGSUNG</span>
-                        <h1>Kirim file tanpa<br><span>unggah ke cloud.</span></h1>
+                        <h1>Kirim file tanpa<br><span>unggah ke cloud</span></h1>
                     </div>
                 </div>
 
@@ -127,7 +129,7 @@
                                     type="text"
                                     maxlength="45"
                                     autocomplete="off"
-                                    placeholder="Masukkan Kode Room (12 karakter)"
+                                    placeholder="Masukkan Kode Room"
                                     required
                                 >
                                 <button class="button button-outline button-small" type="submit">

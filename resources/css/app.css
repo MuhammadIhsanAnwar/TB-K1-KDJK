@@ -1338,6 +1338,7 @@ h1, h2, h3 {
 /* --- Panel Utama --- */
 .main-grid {
     gap: 18px;
+    align-items: stretch;
 }
 
 .room-sidebar,
@@ -1346,6 +1347,25 @@ h1, h2, h3 {
     border-radius: var(--radius-card);
     background: var(--soft-surface);
     box-shadow: var(--soft-shadow-md);
+}
+
+.room-panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.room-empty {
+    flex: 1;
+}
+
+.active-room:not([hidden]) {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.room-content {
+    flex: 1;
 }
 
 .room-sidebar {
@@ -1690,6 +1710,9 @@ h1, h2, h3 {
 /* --- Percakapan (WhatsApp & Discord Bubble Style) --- */
 .conversation-panel {
     padding: 18px 20px 16px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
 }
 
 .chat-encryption {
@@ -1704,6 +1727,9 @@ h1, h2, h3 {
 }
 
 .chat-messages {
+    flex: 1 1 0;
+    min-height: 240px;
+    max-height: none;
     padding: 12px 10px;
     border-radius: 16px;
     background: var(--soft-surface-2);
@@ -1918,6 +1944,20 @@ h1, h2, h3 {
 }
 
 /* --- Chat Pribadi --- */
+.private-chat-panel:not([hidden]) {
+    margin-top: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.private-chat-messages {
+    flex: 1 1 0;
+    min-height: 240px;
+    max-height: none;
+    margin-top: 14px;
+}
+
 .private-chat-header {
     padding-bottom: 16px;
     border-bottom: 1px solid var(--soft-border);
@@ -2254,6 +2294,7 @@ h1, h2, h3 {
     .room-panel { border-radius: 16px; }
     .members-panel { border-right: 0; border-bottom: 1px solid var(--soft-border); }
     .chat-message { max-width: 90%; }
-    .chat-messages { padding: 10px 8px; border-radius: 14px; }
+    .chat-messages,
+    .private-chat-messages { flex: 1 1 auto; min-height: 220px; max-height: 360px; padding: 10px 8px; border-radius: 14px; }
     .camera-dialog-card { padding: 22px 18px; }
 }

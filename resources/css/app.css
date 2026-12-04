@@ -169,6 +169,19 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     min-height: 36px;
     padding: 8px 12px;
 }
+
+.qr-join-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 9px;
+}
+
+.qr-join-actions .button {
+    min-width: 0;
+    padding-right: 7px;
+    padding-left: 7px;
+}
 .recent-heading { margin: 23px 0 10px; color: #718696; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .recent-count, .online-count { min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 5px; border-radius: 4px; color: #15577f; background: #eaf3f8; font-size: 11px; }
 .recent-rooms { display: grid; gap: 6px; }
@@ -296,6 +309,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
 .qr-actions .button { min-width: 96px; }
 .qr-actions .button.is-copied { color: #14532d; border-color: #86c79a; background: #dcf3e3; opacity: 1; }
+.room-qr-scan-card video { width: 100%; max-height: 55vh; aspect-ratio: 4 / 3; border-radius: 12px; background: #111; object-fit: contain; }
+.room-qr-status { min-height: 1.5em; margin: 12px 0; color: var(--soft-ink-3); font-size: 12px; line-height: 1.5; }
 
 .top-user {
     display: inline-flex;
@@ -1041,7 +1056,11 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 [data-theme="dark"] .recent-heading { color: #949ba4; }
 [data-theme="dark"] .recent-count,
 [data-theme="dark"] .online-count { color: #b5bac1; background: #383a40; }
-[data-theme="dark"] .recent-room-button:hover { background: #35373c; }
+[data-theme="dark"] .recent-room-button:hover,
+[data-theme="dark"] .recent-room-button.is-selected {
+    border-color: #3f4147;
+    background: #35373c;
+}
 [data-theme="dark"] .recent-room-icon { color: #b5bac1; border-color: #3f4147; background: #383a40; }
 [data-theme="dark"] .recent-room-copy strong { color: #dbdee1; }
 [data-theme="dark"] .recent-room-copy small { color: #949ba4; }
@@ -1605,6 +1624,11 @@ h1, h2, h3 {
 .recent-room-button:hover {
     border-color: transparent;
     background: var(--soft-surface-hover);
+}
+
+.recent-room-button.is-selected {
+    border-color: var(--soft-border);
+    background: var(--soft-accent-soft);
 }
 
 .recent-room-icon {

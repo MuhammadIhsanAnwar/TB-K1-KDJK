@@ -121,8 +121,6 @@ const state = {
     pendingPrivateRequests: new Map(),
     approvedPrivateUsers: new Set(),
     selectedPrivateUser: null,
-    pendingPresenceLeaves: new Map(),
-    pendingPrivatePresenceLeaves: new Map(),
     privateApprovalTimers: new Map(),
     privateHistoryExpiryTimers: new Map(),
     privateConnectionHeartbeatTimer: null,
@@ -146,8 +144,6 @@ const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 // ID pengguna tetap sama setelah refresh, jadi tiap pemuatan halaman butuh ID sesi
 // sendiri agar lawan bicara tahu koneksi dan riwayat lama sudah tidak berlaku.
 const PRIVATE_SESSION_ID = crypto.randomUUID();
-// Mobile browsers may briefly drop realtime connections while the page is backgrounded.
-const PRESENCE_LEAVE_GRACE_MS = PRIVATE_RECONNECT_GRACE_MS;
 const LEGACY_PRIVATE_HISTORY_PREFIX = 'sharing-private-chat:';
 const MAX_VOICE_NOTE_SECONDS = 120;
 const MIN_VOICE_NOTE_SECONDS = 1;
@@ -163,6 +159,13 @@ const CALL_RING_TIMEOUT = 30 * 1000;
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" stroke="none"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" stroke="none"/></svg>';
 let toastTimer;
+let roomQrCameraStream = null;
+let roomQrAnimationFrame = null;
+let roomQrLastScanAt = 0;
+let roomQrCanvas = null;
+let roomQrCanvasContext = null;
+let roomQrDecoder = null;
+let roomQrDecoderPromise = null;
 let voiceRecorderStarting = false;
 let activeVoiceAudio = null;
 let ringtone = null;
@@ -253,7 +256,6 @@ async function connectPrivateNetwork(fingerprint) {
     state.privateAbly = null;
     state.privateChannel = null;
     state.privateNetworkFingerprint = fingerprint;
-    clearPendingPresenceLeaves(state.pendingPrivatePresenceLeaves);
     state.privateOnlineUsers.clear();
 
     renderPrivateOnlineUsers();
@@ -340,25 +342,24 @@ function handlePrivatePresence(member) {
             resetPrivateSession(
                 userId,
                 `${current.name} terputus. Panggilan berakhir.`,
-                true,
             );
 
             if (state.selectedPrivateUser?.id === userId) {
-                el('#private-chat-status').textContent =
-                    state.privateConnectionHistory.get(userId)?.approved
+                const history = state.privateConnectionHistory.get(userId);
+                el('#private-chat-status').textContent = history?.everConnected
+                    ? history.approved
                         ? `${current.name} offline. Chat otomatis tersambung jika kembali dalam 2 menit.`
-                        : `${current.name} offline lebih dari 2 menit. Persetujuan diperlukan untuk menyambung kembali.`;
+                        : `${current.name} offline. Persetujuan diperlukan untuk menyambung kembali.`
+                    : `${current.name} offline. Belum pernah terhubung ke chat pribadi.`;
             }
 
             renderPrivateOnlineUsers();
         };
 
-        deferPresenceLeave(state.pendingPrivatePresenceLeaves, userId, removeUser);
+        removeUser();
 
         return;
     }
-
-    cancelPresenceLeave(state.pendingPrivatePresenceLeaves, userId);
 
     if (identity.fingerprint !== state.privateNetworkFingerprint) {
         markPrivateConnectionOffline(userId, known?.name ?? member.data?.name);
@@ -413,33 +414,6 @@ function handlePrivatePresence(member) {
     }
 
     renderPrivateOnlineUsers();
-}
-
-function cancelPresenceLeave(pendingLeaves, userId) {
-    const timer = pendingLeaves.get(userId);
-    if (timer === undefined) return;
-
-    window.clearTimeout(timer);
-    pendingLeaves.delete(userId);
-}
-
-function deferPresenceLeave(pendingLeaves, userId, onExpired) {
-    cancelPresenceLeave(pendingLeaves, userId);
-
-    const timer = window.setTimeout(() => {
-        pendingLeaves.delete(userId);
-        onExpired();
-    }, PRESENCE_LEAVE_GRACE_MS);
-
-    pendingLeaves.set(userId, timer);
-}
-
-function clearPendingPresenceLeaves(pendingLeaves) {
-    for (const timer of pendingLeaves.values()) {
-        window.clearTimeout(timer);
-    }
-
-    pendingLeaves.clear();
 }
 
 function roomConnectionHistoryKey(roomId = state.room?.id) {
@@ -659,6 +633,7 @@ function loadPrivateConnectionHistory() {
             id: saved.id,
             name: saved.name.slice(0, 40),
             approved: saved.approved && elapsed < PRIVATE_RECONNECT_GRACE_MS,
+            everConnected: saved.everConnected !== false,
             disconnectedAt,
             lastConnectedAt: saved.lastConnectedAt,
         };
@@ -711,10 +686,12 @@ function schedulePrivateConnectionTimers(userId) {
 function rememberPrivateConnection(user, approved) {
     const userId = String(user.id);
     const now = Date.now();
+    const existing = state.privateConnectionHistory.get(userId);
     const record = {
         id: userId,
         name: user.name,
         approved,
+        everConnected: existing?.everConnected === true,
         disconnectedAt: null,
         lastConnectedAt: now,
     };
@@ -733,6 +710,7 @@ function markPrivateConnectionOnline(userId, name) {
 
     record.name = name;
     record.approved = state.approvedPrivateUsers.has(userId);
+    record.everConnected = true;
     record.disconnectedAt = null;
     record.lastConnectedAt = Date.now();
     cancelPrivateConnectionTimers(userId);
@@ -751,6 +729,7 @@ function markPrivateConnectionOffline(userId, name) {
             id: userId,
             name: name || `Pengguna ${userId}`,
             approved: true,
+            everConnected: false,
             disconnectedAt: null,
             lastConnectedAt: Date.now(),
         };
@@ -1033,7 +1012,7 @@ function renderPrivateConnectionHistory() {
     if (!list || !count) return;
 
     const entries = [...state.privateConnectionHistory.values()]
-        .filter((entry) => entry.disconnectedAt !== null)
+        .filter((entry) => entry.everConnected && entry.disconnectedAt !== null)
         .sort((a, b) => b.disconnectedAt - a.disconnectedAt);
 
     count.textContent = String(entries.length);
@@ -1137,6 +1116,7 @@ function showPrivateChatView() {
     el('#room-empty').hidden = true;
     el('#active-room').hidden = true;
     el('#private-chat-panel').hidden = false;
+    renderNavigationSelection();
 }
 
 function restorePreviousChatView() {
@@ -1155,6 +1135,7 @@ function restorePreviousChatView() {
         previous?.activeRoomHidden ?? true;
 
     state.privatePreviousView = null;
+    renderNavigationSelection();
 }
 
 function updatePrivateComposer() {
@@ -3998,6 +3979,12 @@ function renderRecentRooms(rooms) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'recent-room-button';
+        const privateViewOpen = !el('#private-chat-panel').hidden;
+        const isCurrentRoom = !privateViewOpen && state.room?.id === room.id;
+        button.classList.toggle('is-selected', isCurrentRoom);
+        if (isCurrentRoom) {
+            button.setAttribute('aria-current', 'page');
+        }
         button.addEventListener('click', () => void joinRoom(room));
 
         const icon = document.createElement('span');
@@ -4013,6 +4000,12 @@ function renderRecentRooms(rooms) {
         button.append(icon, copy);
         container.append(button);
     }
+}
+
+function renderNavigationSelection() {
+    renderRecentRooms(readRecentRooms());
+    renderPrivateOnlineUsers();
+    renderPrivateConnectionHistory();
 }
 
 async function createRoom(event) {
@@ -4126,11 +4119,15 @@ async function joinRoom(invitation) {
 async function openRoom(room, allowEmpty = false) {
     showPublicRoomView();
 
-    if (state.room?.id === room.id && state.room?.proof === room.proof) return;
+    if (state.room?.id === room.id && state.room?.proof === room.proof) {
+        renderNavigationSelection();
+        return;
+    }
     if (state.room) await leaveRoom();
 
     state.room = room;
     loadRoomConnectionHistory(room.id);
+    renderNavigationSelection();
     state.onlineUsers.clear();
     state.messages.clear();
     state.messageHistory = [];
@@ -4204,6 +4201,7 @@ function showPublicRoomView() {
 
     state.selectedPrivateUser = null;
     state.privatePreviousView = null;
+    renderNavigationSelection();
 }
 
 async function connectRealtime(room, allowEmpty) {
@@ -4336,7 +4334,6 @@ function handlePresence(member) {
 
         const disconnectedAt = Date.now();
         const removeUser = () => {
-            cancelPresenceLeave(state.pendingPresenceLeaves, clientId);
             const current = state.onlineUsers.get(clientId);
             if (
                 current?.session
@@ -4354,19 +4351,10 @@ function handlePresence(member) {
             renderOnlineUsers();
         };
 
-        if (
-            member.action === 'absent'
-            || member.data?.explicitLeave === true
-        ) {
-            removeUser();
-        } else {
-            deferPresenceLeave(state.pendingPresenceLeaves, clientId, removeUser);
-        }
+        removeUser();
 
         return;
     }
-
-    cancelPresenceLeave(state.pendingPresenceLeaves, clientId);
 
     if (identity.fingerprint !== state.networkFingerprint) {
         state.onlineUsers.delete(clientId);
@@ -4461,7 +4449,7 @@ function bindChatChannel(userId, channel) {
         void handlePeerMessage(String(userId), event.data);
     });
     channel.addEventListener('open', () => {
-        setRoomStatus(`P2P terhubung · ${peer.user.name}`, true);
+        el('#room-status').hidden = true;
         updateFileButton();
         void flushPendingChatMessage();
     });
@@ -5570,6 +5558,240 @@ async function showQrCode() {
     }
 }
 
+function parseRoomInvitationQr(value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!text || text.length > 4096) {
+        throw new Error('Isi QR tidak valid.');
+    }
+
+    try {
+        const url = new URL(text, window.location.href);
+        const roomId = url.searchParams.get('room');
+        if (roomId) {
+            return {
+                id: roomId,
+                proof: url.searchParams.get('proof'),
+                name: url.searchParams.get('room_name'),
+            };
+        }
+    } catch {
+        // Raw room codes are supported below.
+    }
+
+    const match = /^([A-Z0-9]{12})(?:\.([a-f0-9]{32}))?$/i.exec(text);
+    if (!match) {
+        throw new Error('QR ini bukan undangan room NonovShare.');
+    }
+
+    return {
+        id: match[1],
+        proof: match[2] ?? null,
+        name: null,
+    };
+}
+
+async function loadRoomQrDecoder() {
+    if (roomQrDecoder) return;
+
+    roomQrDecoderPromise ??= import('jsqr').then((module) => module.default);
+
+    try {
+        roomQrDecoder = await roomQrDecoderPromise;
+    } catch (error) {
+        roomQrDecoderPromise = null;
+        throw error;
+    }
+}
+
+async function joinRoomFromQr(value) {
+    let invitation;
+
+    try {
+        invitation = parseRoomInvitationQr(value);
+    } catch (error) {
+        showToast(error.message, true);
+        return false;
+    }
+
+    await joinRoomFromQrInvitation(invitation);
+    return true;
+}
+
+async function joinRoomFromQrInvitation(invitation) {
+    const roomCode = String(invitation.id ?? '').toUpperCase();
+    el('#room-code').value = invitation.proof
+        ? `${roomCode}.${invitation.proof}`
+        : roomCode;
+    stopRoomQrCamera();
+
+    const dialog = el('#join-qr-dialog');
+    if (dialog.open) dialog.close();
+
+    await joinRoom(invitation);
+}
+
+async function openRoomQrScanner() {
+    const dialog = el('#join-qr-dialog');
+    el('#retry-room-qr-camera').hidden = true;
+    el('#room-qr-status').textContent = 'Mengaktifkan kamera...';
+    if (!dialog.open) dialog.showModal();
+    await startRoomQrCamera();
+}
+
+async function startRoomQrCamera() {
+    stopRoomQrCamera();
+    const dialog = el('#join-qr-dialog');
+    const video = el('#room-qr-video');
+    const status = el('#room-qr-status');
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+        status.textContent = 'Kamera membutuhkan browser yang mendukung HTTPS.';
+        el('#retry-room-qr-camera').hidden = false;
+        return;
+    }
+
+    try {
+        await loadRoomQrDecoder();
+        if (!dialog.open) return;
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: 'environment' } },
+        });
+
+        if (!dialog.open) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+        }
+
+        roomQrCameraStream = stream;
+        video.srcObject = stream;
+        await video.play();
+        roomQrLastScanAt = 0;
+        status.textContent = 'Arahkan kamera ke QR undangan room.';
+        roomQrAnimationFrame = window.requestAnimationFrame(scanRoomQrFrame);
+    } catch (error) {
+        stopRoomQrCamera();
+        if (!dialog.open) return;
+        status.textContent = `Kamera tidak dapat diakses: ${error.message}`;
+        el('#retry-room-qr-camera').hidden = false;
+    }
+}
+
+function scanRoomQrFrame() {
+    if (!roomQrCameraStream) return;
+
+    const now = Date.now();
+    const video = el('#room-qr-video');
+    if (
+        now - roomQrLastScanAt >= 120
+        && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+        && video.videoWidth > 0
+    ) {
+        roomQrLastScanAt = now;
+        const scale = Math.min(1, 1200 / video.videoWidth);
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+
+        if (!roomQrCanvas) {
+            roomQrCanvas = document.createElement('canvas');
+            roomQrCanvasContext = roomQrCanvas.getContext('2d', {
+                willReadFrequently: true,
+            });
+        }
+
+        if (!roomQrCanvasContext) {
+            el('#room-qr-status').textContent = 'Browser tidak dapat memproses video kamera.';
+            stopRoomQrCamera();
+            return;
+        }
+
+        roomQrCanvas.width = width;
+        roomQrCanvas.height = height;
+        roomQrCanvasContext.drawImage(video, 0, 0, width, height);
+
+        const imageData = roomQrCanvasContext.getImageData(0, 0, width, height);
+        const result = roomQrDecoder(imageData.data, width, height, {
+            inversionAttempts: 'attemptBoth',
+        });
+
+        if (result?.data) {
+            try {
+                const invitation = parseRoomInvitationQr(result.data);
+                void joinRoomFromQrInvitation(invitation);
+                return;
+            } catch (error) {
+                el('#room-qr-status').textContent = error.message;
+            }
+        }
+    }
+
+    roomQrAnimationFrame = window.requestAnimationFrame(scanRoomQrFrame);
+}
+
+function stopRoomQrCamera() {
+    if (roomQrAnimationFrame !== null) {
+        window.cancelAnimationFrame(roomQrAnimationFrame);
+        roomQrAnimationFrame = null;
+    }
+
+    roomQrCameraStream?.getTracks().forEach((track) => track.stop());
+    roomQrCameraStream = null;
+    const video = el('#room-qr-video');
+    if (video) video.srcObject = null;
+}
+
+async function onRoomQrImageSelection(event) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    try {
+        if (file.type && !file.type.startsWith('image/')) {
+            throw new Error('Pilih file gambar yang berisi QR.');
+        }
+        if (file.size > 20 * 1024 * 1024) {
+            throw new Error('Ukuran foto QR maksimal 20 MB.');
+        }
+        if (typeof createImageBitmap !== 'function') {
+            throw new Error('Browser ini tidak mendukung pembacaan foto QR.');
+        }
+
+        await loadRoomQrDecoder();
+        const bitmap = await createImageBitmap(file);
+        let result;
+
+        try {
+            const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+            const width = Math.max(1, Math.round(bitmap.width * scale));
+            const height = Math.max(1, Math.round(bitmap.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext('2d', { willReadFrequently: true });
+
+            if (!context) throw new Error('Foto QR tidak dapat diproses.');
+            context.drawImage(bitmap, 0, 0, width, height);
+            const imageData = context.getImageData(0, 0, width, height);
+            result = roomQrDecoder(imageData.data, width, height, {
+                inversionAttempts: 'attemptBoth',
+            });
+        } finally {
+            bitmap.close();
+        }
+
+        if (!result?.data) {
+            throw new Error('QR tidak ditemukan di foto. Coba foto yang lebih jelas.');
+        }
+
+        await joinRoomFromQr(result.data);
+    } catch (error) {
+        showToast(error.message, true);
+    } finally {
+        input.value = '';
+    }
+}
+
 function qrFile() {
     return new Promise((resolve, reject) => {
         el('#qr-canvas').toBlob((blob) => {
@@ -5651,7 +5873,6 @@ async function leaveRoom() {
     state.blockedNetworkPeers.clear();
     state.networkFingerprint = null;
     state.presenceEntered = false;
-    clearPendingPresenceLeaves(state.pendingPresenceLeaves);
     clearRoomConnectionHistoryState();
     state.pendingChatMessage = null;
     state.chatMessageSending = false;
@@ -5924,6 +6145,23 @@ function bindEvents() {
     el('#qr-download').addEventListener('click', () => void downloadQrCode());
     el('#qr-copy').addEventListener('click', (event) => void copyInvite(event.currentTarget));
     el('#qr-share').addEventListener('click', () => void shareQrCode());
+    el('#scan-room-qr').addEventListener('click', () => void openRoomQrScanner());
+    el('#upload-room-qr').addEventListener('click', () => el('#room-qr-file').click());
+    el('#room-qr-file').addEventListener('change', onRoomQrImageSelection);
+    el('#close-room-qr-scanner').addEventListener('click', () => {
+        el('#join-qr-dialog').close();
+    });
+    el('#retry-room-qr-camera').addEventListener('click', () => {
+        el('#retry-room-qr-camera').hidden = true;
+        el('#room-qr-status').textContent = 'Mengaktifkan kamera...';
+        void startRoomQrCamera();
+    });
+    el('#join-qr-dialog').addEventListener('close', stopRoomQrCamera);
+    el('#join-qr-dialog').addEventListener('click', (event) => {
+        if (event.target === el('#join-qr-dialog')) {
+            el('#join-qr-dialog').close();
+        }
+    });
     el('#leave-room').addEventListener('click', () => void leaveRoom());
     el('#qr-dialog').addEventListener('click', (event) => {
         if (event.target === el('#qr-dialog')) el('#qr-dialog').close();

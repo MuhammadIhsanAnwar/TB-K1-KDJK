@@ -136,6 +136,15 @@
                                     Gabung
                                 </button>
                             </div>
+                            <div class="qr-join-actions">
+                                <button id="scan-room-qr" class="button button-outline button-small" type="button">
+                                    Pindai QR
+                                </button>
+                                <button id="upload-room-qr" class="button button-outline button-small" type="button">
+                                    Upload foto QR
+                                </button>
+                                <input id="room-qr-file" type="file" accept="image/*" hidden>
+                            </div>
                         </form>
 
                         <div class="recent-heading">
@@ -711,6 +720,29 @@
                     Salin tautan
                 </button>
             </div>
+        </div>
+    </dialog>
+
+    <dialog id="join-qr-dialog" class="qr-dialog" aria-labelledby="join-qr-title">
+        <div class="qr-dialog-card room-qr-scan-card">
+            <button
+                id="close-room-qr-scanner"
+                class="dialog-close"
+                type="button"
+                aria-label="Tutup pemindai QR"
+            >
+                ×
+            </button>
+
+            <span class="eyebrow">GABUNG ROOM</span>
+            <h2 id="join-qr-title">Pindai kode QR</h2>
+            <video id="room-qr-video" playsinline muted></video>
+            <p id="room-qr-status" class="room-qr-status" aria-live="polite">
+                Arahkan kamera ke QR undangan room.
+            </p>
+            <button id="retry-room-qr-camera" class="button button-outline button-small" type="button" hidden>
+                Coba kamera lagi
+            </button>
         </div>
     </dialog>
 

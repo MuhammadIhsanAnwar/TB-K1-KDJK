@@ -953,13 +953,25 @@ function expirePrivateConnectionHistory(userId) {
 
 function deletePrivateConversationHistory(userId) {
     userId = String(userId);
+    const messages = state.privateHistoryByUser.get(userId) ?? [];
+    for (const message of messages) {
+        const messageId = String(message.id);
+        for (const urls of [state.voiceNoteUrls, state.chatImageUrls]) {
+            const url = urls.get(messageId);
+            if (!url) continue;
+            URL.revokeObjectURL(url);
+            urls.delete(messageId);
+        }
+    }
     state.privateHistoryByUser.delete(userId);
 
     try {
         window.localStorage.removeItem(privateChatHistoryKey(userId));
+        return true;
     } catch (error) {
         console.error('Gagal menghapus riwayat chat pribadi.', error);
         showToast('Riwayat chat pribadi tidak dapat dihapus dari browser.', true);
+        return false;
     }
 }
 
@@ -1041,6 +1053,10 @@ function applyPrivateConversationEnded(userId, statusMessage) {
     userId = String(userId);
     state.approvedPrivateUsers.delete(userId);
     state.pendingPrivateRequests.delete(userId);
+    const historyDeleted = deletePrivateConversationHistory(userId);
+    if (!historyDeleted) {
+        statusMessage += ' Riwayat lokal di perangkat ini belum berhasil dihapus.';
+    }
 
     const record = state.privateConnectionHistory.get(userId);
     if (record) {
@@ -1055,6 +1071,14 @@ function applyPrivateConversationEnded(userId, statusMessage) {
     renderPrivateConnectionHistory();
 
     if (state.selectedPrivateUser?.id === userId) {
+        state.privateMessageHistory = [];
+        state.privateMessages.clear();
+        const messages = el('#private-chat-messages');
+        messages.replaceChildren();
+        const empty = document.createElement('div');
+        empty.className = 'chat-empty';
+        empty.textContent = 'Riwayat pesan dihapus.';
+        messages.append(empty);
         el('#private-chat-status').textContent = statusMessage;
         updatePrivateComposer();
     }
@@ -2517,7 +2541,7 @@ async function endPrivateChat() {
 
     const confirmed = await showAppConfirm({
         title: 'Akhiri chat pribadi',
-        message: `Akhiri komunikasi dengan ${user.name}? Riwayat pesan tetap tersimpan dan persetujuan baru diperlukan untuk memulai chat lagi.`,
+        message: `Akhiri komunikasi dengan ${user.name}? Semua riwayat pesan di chat ini akan dihapus dari kedua perangkat.`,
     });
     if (!confirmed) return;
 
@@ -2531,13 +2555,13 @@ async function endPrivateChat() {
 
     applyPrivateConversationEnded(
         user.id,
-        'Chat diakhiri. Pilih pengguna lagi untuk meminta persetujuan baru.',
+        'Chat diakhiri dan riwayat pesan dihapus. Pilih pengguna lagi untuk meminta persetujuan baru.',
     );
 
     if (notificationFailed) {
-        showToast('Chat diakhiri di perangkat ini, tetapi pemberitahuan ke pengguna lain gagal dikirim.', true);
+        showToast('Riwayat pesan dihapus di perangkat ini, tetapi pemberitahuan ke pengguna lain gagal dikirim.', true);
     } else {
-        showToast('Chat pribadi diakhiri. Persetujuan baru diperlukan untuk memulai lagi.');
+        showToast('Chat diakhiri dan riwayat pesan dihapus. Persetujuan baru diperlukan untuk memulai lagi.');
     }
 }
 
@@ -2571,9 +2595,9 @@ async function handlePrivateSignal(message) {
     ) {
         applyPrivateConversationEnded(
             from,
-            `${user.name} mengakhiri chat. Persetujuan baru diperlukan untuk memulai lagi.`,
+            `${user.name} mengakhiri chat. Riwayat pesan dihapus; persetujuan baru diperlukan untuk memulai lagi.`,
         );
-        showToast(`${user.name} mengakhiri chat pribadi.`);
+        showToast(`${user.name} mengakhiri chat pribadi. Riwayat pesan dihapus.`);
         return;
     }
 
@@ -7708,7 +7732,7 @@ function bindStickerSystem() {
                     text: { ...ed.text },
                 };
             }
-            showToast('Stiker berhasil diperbarui.');
+            showToast('Stiker diperbarui dan tersedia di semua chat.');
         } else {
             stickerState.list.unshift({
                 id: crypto.randomUUID(),
@@ -7718,7 +7742,7 @@ function bindStickerSystem() {
                 text: { ...ed.text },
                 createdAt: Date.now(),
             });
-            showToast('Stiker berhasil dibuat.');
+            showToast('Stiker dibuat dan bisa digunakan di room serta semua chat pribadi.');
         }
         saveStickers();
         renderStickerGrids();
@@ -7747,7 +7771,7 @@ function bindStickerSystem() {
             renderStickerGrids();
         }
         previewDialog?.close();
-        showToast('Stiker ditambahkan ke favorit.');
+        showToast('Stiker ditambahkan ke favorit dan tersedia di semua chat.');
     });
 
     document.addEventListener('click', (event) => {

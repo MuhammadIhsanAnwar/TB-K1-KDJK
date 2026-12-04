@@ -239,6 +239,16 @@
 
                                     <div id="online-members" class="online-members"></div>
 
+                                    <div class="section-heading room-history-heading">
+                                        <div>
+                                            <span class="eyebrow">RIWAYAT KONEKSI</span>
+                                        </div>
+                                        <span id="room-history-count" class="online-count">0</span>
+                                    </div>
+                                    <div id="room-connection-history" class="online-members">
+                                        <p class="empty-note">Belum ada riwayat koneksi.</p>
+                                    </div>
+
                                     <div class="peer-note">
                                         <span class="peer-note-icon">⌁</span>
                                         <p>
@@ -255,7 +265,6 @@
                                             <span class="eyebrow">PESAN ROOM</span>
                                             <h3>Percakapan</h3>
                                         </div>
-                                        <span class="chat-encryption">P2P LANGSUNG</span>
                                     </div>
 
                                     <div

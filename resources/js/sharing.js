@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 const LOCAL_USER_KEY = 'sharing-user-v1';
 const LOCAL_ROOMS_KEY = 'sharing-rooms-v1';
 const THEME_KEY = 'sharing-theme-v1';
+const ROOM_CONNECTION_HISTORY_KEY_PREFIX = 'sharing-room-connections-v1';
 const PRIVATE_CHAT_HISTORY_KEY_PREFIX = 'sharing-private-history-v1';
 const LAST_PRIVATE_CHAT_KEY = 'sharing-private-last-user-v1';
 const PRIVATE_CONNECTION_HISTORY_KEY_PREFIX = 'sharing-private-connections-v1';
@@ -11,6 +12,7 @@ const MAX_PRIVATE_HISTORY_MESSAGES = 100;
 const MAX_PRIVATE_HISTORY_STORAGE_CHARS = 250_000;
 const PRIVATE_RECONNECT_GRACE_MS = 2 * 60 * 1000;
 const PRIVATE_HISTORY_RETENTION_MS = 5 * 60 * 1000;
+const ROOM_HISTORY_RETENTION_MS = 5 * 60 * 1000;
 const PRIVATE_CONNECTION_HEARTBEAT_MS = 30 * 1000;
 let localStorageAvailable = true;
 
@@ -90,6 +92,8 @@ const state = {
     ably: null,
     channel: null,
     onlineUsers: new Map(),
+    roomConnectionHistory: new Map(),
+    roomHistoryExpiryTimers: new Map(),
     messages: new Set(),
     messageHistory: [],
     pendingChatMessage: null,
@@ -316,7 +320,7 @@ function handlePrivatePresence(member) {
         ? member.data.session
         : null;
 
-    if (member.action === 'leave') {
+    if (member.action === 'leave' || member.action === 'absent') {
         if (
             known?.session
             && memberSession !== known.session
@@ -436,6 +440,164 @@ function clearPendingPresenceLeaves(pendingLeaves) {
     }
 
     pendingLeaves.clear();
+}
+
+function roomConnectionHistoryKey(roomId = state.room?.id) {
+    return `${ROOM_CONNECTION_HISTORY_KEY_PREFIX}:${state.user.id}:${roomId}`;
+}
+
+function loadRoomConnectionHistory(roomId) {
+    clearRoomConnectionHistoryState();
+    let records;
+
+    try {
+        records = JSON.parse(
+            window.localStorage.getItem(roomConnectionHistoryKey(roomId)) ?? '[]',
+        );
+    } catch (error) {
+        console.error('Gagal membaca riwayat koneksi room.', error);
+        showToast('Riwayat koneksi room tidak dapat dibaca dari browser.', true);
+        renderRoomConnectionHistory();
+        return;
+    }
+
+    if (!Array.isArray(records)) {
+        renderRoomConnectionHistory();
+        return;
+    }
+
+    let changed = false;
+    const now = Date.now();
+
+    for (const record of records) {
+        if (
+            !record
+            || typeof record.id !== 'string'
+            || !/^[0-9a-f-]{36}$/i.test(record.id)
+            || record.id === String(state.user.id)
+            || typeof record.name !== 'string'
+            || !Number.isFinite(record.disconnectedAt)
+            || record.disconnectedAt > now
+        ) {
+            changed = true;
+            continue;
+        }
+
+        if (now - record.disconnectedAt >= ROOM_HISTORY_RETENTION_MS) {
+            changed = true;
+            continue;
+        }
+
+        state.roomConnectionHistory.set(record.id, {
+            id: record.id,
+            name: record.name.slice(0, 40),
+            disconnectedAt: record.disconnectedAt,
+        });
+        scheduleRoomConnectionExpiry(record.id);
+    }
+
+    if (changed) persistRoomConnectionHistory();
+    renderRoomConnectionHistory();
+}
+
+function persistRoomConnectionHistory() {
+    if (!state.room) return;
+
+    try {
+        window.localStorage.setItem(
+            roomConnectionHistoryKey(),
+            JSON.stringify([...state.roomConnectionHistory.values()]),
+        );
+    } catch (error) {
+        console.error('Gagal menyimpan riwayat koneksi room.', error);
+        showToast('Riwayat koneksi room tidak dapat disimpan di browser.', true);
+    }
+}
+
+function clearRoomConnectionHistoryState() {
+    for (const timer of state.roomHistoryExpiryTimers.values()) {
+        window.clearTimeout(timer);
+    }
+
+    state.roomHistoryExpiryTimers.clear();
+    state.roomConnectionHistory.clear();
+}
+
+function scheduleRoomConnectionExpiry(userId) {
+    userId = String(userId);
+    const existingTimer = state.roomHistoryExpiryTimers.get(userId);
+    if (existingTimer !== undefined) window.clearTimeout(existingTimer);
+
+    const record = state.roomConnectionHistory.get(userId);
+    if (!record) {
+        state.roomHistoryExpiryTimers.delete(userId);
+        return;
+    }
+
+    const elapsed = Date.now() - record.disconnectedAt;
+    const roomId = state.room?.id;
+    state.roomHistoryExpiryTimers.set(userId, window.setTimeout(
+        () => expireRoomConnectionHistory(userId, roomId),
+        Math.max(0, ROOM_HISTORY_RETENTION_MS - elapsed),
+    ));
+}
+
+function rememberRoomConnectionOffline(user, disconnectedAt = Date.now()) {
+    const userId = String(user.id);
+    if (userId === String(state.user.id)) return;
+
+    const existing = state.roomConnectionHistory.get(userId);
+    state.roomConnectionHistory.set(userId, {
+        id: userId,
+        name: user.name,
+        disconnectedAt: existing?.disconnectedAt ?? disconnectedAt,
+    });
+    scheduleRoomConnectionExpiry(userId);
+    persistRoomConnectionHistory();
+    renderRoomConnectionHistory();
+}
+
+function forgetRoomConnectionHistory(userId) {
+    userId = String(userId);
+    const timer = state.roomHistoryExpiryTimers.get(userId);
+    if (timer !== undefined) window.clearTimeout(timer);
+    state.roomHistoryExpiryTimers.delete(userId);
+
+    if (!state.roomConnectionHistory.delete(userId)) return;
+
+    persistRoomConnectionHistory();
+    renderRoomConnectionHistory();
+}
+
+function expireRoomConnectionHistory(userId, roomId = state.room?.id) {
+    userId = String(userId);
+    if (state.room?.id !== roomId) return;
+
+    const record = state.roomConnectionHistory.get(userId);
+    if (!record) return;
+
+    const elapsed = Date.now() - record.disconnectedAt;
+    if (elapsed < ROOM_HISTORY_RETENTION_MS) {
+        scheduleRoomConnectionExpiry(userId);
+        return;
+    }
+
+    state.roomHistoryExpiryTimers.delete(userId);
+    state.roomConnectionHistory.delete(userId);
+    persistRoomConnectionHistory();
+    renderRoomConnectionHistory();
+}
+
+function expireOverdueRoomConnectionHistory() {
+    for (const userId of [...state.roomConnectionHistory.keys()]) {
+        const record = state.roomConnectionHistory.get(userId);
+        if (
+            record
+            && Date.now() - record.disconnectedAt >= ROOM_HISTORY_RETENTION_MS
+        ) {
+            expireRoomConnectionHistory(userId);
+        }
+    }
 }
 
 function privateConnectionHistoryKey() {
@@ -3968,6 +4130,7 @@ async function openRoom(room, allowEmpty = false) {
     if (state.room) await leaveRoom();
 
     state.room = room;
+    loadRoomConnectionHistory(room.id);
     state.onlineUsers.clear();
     state.messages.clear();
     state.messageHistory = [];
@@ -4083,7 +4246,7 @@ async function connectRealtime(room, allowEmpty) {
 
     client.connection.on((change) => {
         if (change.current === 'connected') {
-            setRoomStatus('Signaling siap · Menghubungkan P2P', true);
+            el('#room-status').hidden = true;
         } else if (['failed', 'suspended', 'closed'].includes(change.current)) {
             setRoomStatus('Signaling terputus. Koneksi P2P baru mungkin tidak dapat dibuat.', false);
         }
@@ -4127,6 +4290,7 @@ function hasOtherSameNetworkMember(members) {
 
 function setRoomStatus(message, connected) {
     const status = el('#room-status');
+    status.hidden = false;
     status.classList.toggle('is-connected', connected);
     status.lastElementChild.textContent = message;
 }
@@ -4163,23 +4327,37 @@ function handlePresence(member) {
         ? member.data.session
         : null;
 
-    if (member.action === 'leave') {
+    if (member.action === 'leave' || member.action === 'absent') {
+        if (identity.fingerprint !== state.networkFingerprint) return;
         if (
             known?.session
             && memberSession !== known.session
         ) return;
 
+        const disconnectedAt = Date.now();
         const removeUser = () => {
+            cancelPresenceLeave(state.pendingPresenceLeaves, clientId);
             const current = state.onlineUsers.get(clientId);
-            if (!current || (current.session && memberSession !== current.session)) return;
+            if (
+                current?.session
+                && memberSession !== current.session
+            ) return;
+            if (!current && clientId === String(state.user.id)) return;
 
             state.onlineUsers.delete(clientId);
             state.blockedNetworkPeers.delete(clientId);
-            closeChatPeer(clientId);
+            rememberRoomConnectionOffline(current ?? {
+                id: clientId,
+                name: member.data?.name || `Pengguna ${clientId}`,
+            }, disconnectedAt);
+            if (current) closeChatPeer(clientId);
             renderOnlineUsers();
         };
 
-        if (member.data?.explicitLeave === true) {
+        if (
+            member.action === 'absent'
+            || member.data?.explicitLeave === true
+        ) {
             removeUser();
         } else {
             deferPresenceLeave(state.pendingPresenceLeaves, clientId, removeUser);
@@ -4198,6 +4376,15 @@ function handlePresence(member) {
             showToast(`${member.data?.name || 'Pengguna'} memakai IP publik berbeda; koneksi room dibatasi.`, true);
         }
     } else {
+        forgetRoomConnectionHistory(clientId);
+        if (
+            known?.session
+            && memberSession
+            && memberSession !== known.session
+        ) {
+            closeChatPeer(clientId);
+        }
+
         const user = {
             id: clientId,
             name: member.data?.name || `Pengguna ${clientId}`,
@@ -4462,6 +4649,48 @@ function renderOnlineUsers() {
     }
     updateRecipientSelectionControls();
     updateFileButton();
+    renderRoomConnectionHistory();
+}
+
+function renderRoomConnectionHistory() {
+    const container = el('#room-connection-history');
+    const count = el('#room-history-count');
+    if (!container || !count) return;
+
+    const users = [...state.roomConnectionHistory.values()]
+        .sort((left, right) => right.disconnectedAt - left.disconnectedAt);
+    count.textContent = String(users.length);
+    container.replaceChildren();
+
+    if (!users.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-note';
+        empty.textContent = 'Belum ada riwayat koneksi.';
+        container.append(empty);
+        return;
+    }
+
+    for (const user of users) {
+        const row = document.createElement('div');
+        row.className = 'member-row';
+
+        const avatar = document.createElement('span');
+        avatar.className = 'avatar';
+        avatar.textContent = user.name.trim().charAt(0).toUpperCase() || '?';
+
+        const copy = document.createElement('span');
+        copy.className = 'member-copy';
+
+        const name = document.createElement('strong');
+        name.textContent = user.name;
+
+        const status = document.createElement('small');
+        status.textContent = 'Offline · dihapus setelah 5 menit';
+
+        copy.append(name, status);
+        row.append(avatar, copy);
+        container.append(row);
+    }
 }
 
 function updateRecipientSelectionControls() {
@@ -5423,6 +5652,7 @@ async function leaveRoom() {
     state.networkFingerprint = null;
     state.presenceEntered = false;
     clearPendingPresenceLeaves(state.pendingPresenceLeaves);
+    clearRoomConnectionHistoryState();
     state.pendingChatMessage = null;
     state.chatMessageSending = false;
     state.transfers.clear();
@@ -5535,6 +5765,7 @@ function applyTheme(theme) {
 function refreshPresenceOnResume() {
     if (document.visibilityState !== 'visible') return;
 
+    expireOverdueRoomConnectionHistory();
     refreshPrivateConnectionHeartbeat();
 
     if (state.channel && state.presenceEntered) {

@@ -14,6 +14,7 @@ const MAX_PRIVATE_HISTORY_STORAGE_CHARS = 250_000;
 const PRIVATE_RECONNECT_GRACE_MS = 2 * 60 * 1000;
 const PRIVATE_HISTORY_RETENTION_MS = 5 * 60 * 1000;
 const ROOM_HISTORY_RETENTION_MS = 5 * 60 * 1000;
+const ROOM_EMPTY_RETENTION_MS = 5 * 60 * 1000;
 const PRIVATE_CONNECTION_HEARTBEAT_MS = 30 * 1000;
 let localStorageAvailable = true;
 
@@ -96,6 +97,7 @@ const state = {
         room: new Map(),
         private: new Map(),
     },
+    roomEmptyTimers: new Map(),
     onlineUsers: new Map(),
     roomConnectionHistory: new Map(),
     roomHistoryExpiryTimers: new Map(),
@@ -4232,19 +4234,97 @@ function formatTime(value) {
 }
 
 function readRecentRooms() {
+    if (!localStorageAvailable) return [];
+
+    let rooms;
     try {
-        const rooms = JSON.parse(window.localStorage.getItem(LOCAL_ROOMS_KEY) ?? '[]');
-        return Array.isArray(rooms)
-            ? rooms.filter((room) => (
-                /^[A-Z0-9]{12}$/.test(room?.id)
-                && typeof room.name === 'string'
-                && (room.proof == null || /^[a-f0-9]{32}$/i.test(room.proof))
-            )).slice(0, 20)
-            : [];
-    } catch {
+        rooms = JSON.parse(window.localStorage.getItem(LOCAL_ROOMS_KEY) ?? '[]');
+    } catch (error) {
         localStorageAvailable = false;
+        console.error('Gagal membaca daftar room terakhir.', error);
+        showToast('Daftar room terakhir tidak dapat dibaca dari browser.', true);
         return [];
     }
+
+    if (!Array.isArray(rooms)) return [];
+
+    const now = Date.now();
+    const validRooms = rooms.filter((room) => (
+        /^[A-Z0-9]{12}$/.test(room?.id)
+        && typeof room.name === 'string'
+        && (room.proof == null || /^[a-f0-9]{32}$/i.test(room.proof))
+    ));
+    const expiredRoomIds = new Set();
+    let changed = validRooms.length !== rooms.length;
+    const activeRooms = validRooms.filter((room) => {
+        if (room.emptySince == null) return true;
+        if (!Number.isFinite(room.emptySince) || room.emptySince > now) {
+            delete room.emptySince;
+            changed = true;
+            return true;
+        }
+        if (now - room.emptySince >= ROOM_EMPTY_RETENTION_MS) {
+            expiredRoomIds.add(room.id);
+            changed = true;
+            return false;
+        }
+        return true;
+    });
+
+    if (changed) saveRecentRooms(activeRooms);
+    for (const roomId of expiredRoomIds) {
+        cancelRoomEmptyExpiry(roomId);
+        try {
+            window.localStorage.removeItem(localHistoryKey(roomId));
+        } catch (error) {
+            console.error('Gagal menghapus riwayat room yang sudah kedaluwarsa.', error);
+            showToast('Riwayat room yang sudah kedaluwarsa tidak dapat dihapus.', true);
+        }
+        state.unreadCounts.room.delete(roomId);
+    }
+    if (expiredRoomIds.size) persistUnreadCounts();
+
+    const retainedRooms = activeRooms.slice(0, 20);
+    syncRoomEmptyExpiryTimers(retainedRooms);
+    return retainedRooms;
+}
+
+function isRoomEmptyWithinRetention(room) {
+    return Number.isFinite(room?.emptySince)
+        && Date.now() - room.emptySince >= 0
+        && Date.now() - room.emptySince < ROOM_EMPTY_RETENTION_MS;
+}
+
+function cancelRoomEmptyExpiry(roomId) {
+    const timer = state.roomEmptyTimers.get(roomId);
+    if (!timer) return;
+
+    window.clearTimeout(timer.timeout);
+    state.roomEmptyTimers.delete(roomId);
+}
+
+function scheduleRoomEmptyExpiry(room) {
+    const existing = state.roomEmptyTimers.get(room.id);
+    if (existing?.emptySince === room.emptySince) return;
+
+    cancelRoomEmptyExpiry(room.id);
+    const timeout = window.setTimeout(
+        () => {
+            state.roomEmptyTimers.delete(room.id);
+            renderRecentRooms(readRecentRooms());
+        },
+        Math.max(0, room.emptySince + ROOM_EMPTY_RETENTION_MS - Date.now()),
+    );
+    state.roomEmptyTimers.set(room.id, { timeout, emptySince: room.emptySince });
+}
+
+function syncRoomEmptyExpiryTimers(rooms) {
+    const emptyRooms = rooms.filter((room) => isRoomEmptyWithinRetention(room));
+    const pendingIds = new Set(emptyRooms.map((room) => room.id));
+    for (const roomId of state.roomEmptyTimers.keys()) {
+        if (!pendingIds.has(roomId)) cancelRoomEmptyExpiry(roomId);
+    }
+    for (const room of emptyRooms) scheduleRoomEmptyExpiry(room);
 }
 
 function saveRecentRooms(rooms) {
@@ -4258,13 +4338,26 @@ function saveRecentRooms(rooms) {
 
 function rememberRoom(room) {
     const rooms = readRecentRooms().filter((recent) => recent.id !== room.id);
+    cancelRoomEmptyExpiry(room.id);
     rooms.unshift({ id: room.id, name: room.name, proof: room.proof ?? null });
     saveRecentRooms(rooms);
     renderRecentRooms(rooms);
 }
 
+function markRecentRoomEmpty(roomId) {
+    const rooms = readRecentRooms();
+    const room = rooms.find((recent) => recent.id === roomId);
+    if (!room) return;
+
+    room.emptySince = Date.now();
+    saveRecentRooms(rooms);
+    scheduleRoomEmptyExpiry(room);
+    renderRecentRooms(rooms);
+}
+
 function removeRecentRoom(roomId) {
     const rooms = readRecentRooms().filter((room) => room.id !== roomId);
+    cancelRoomEmptyExpiry(roomId);
     saveRecentRooms(rooms);
     renderRecentRooms(rooms);
     clearUnreadCount('room', roomId);
@@ -4435,6 +4528,7 @@ async function joinRoom(invitation) {
     const parts = rawCode.split('.');
     const roomCode = parts[0].toUpperCase();
     const savedRoom = readRecentRooms().find((recent) => recent.id === roomCode);
+    const reopenEmptyRoom = isRoomEmptyWithinRetention(savedRoom);
     const proof = typeof invitation === 'object' && invitation !== null
         ? invitation.proof ?? null
         : parts[1] ?? null;
@@ -4450,28 +4544,29 @@ async function joinRoom(invitation) {
 
     try {
         const serverInvitation = proof === null
-    ? await requestRoomProof(roomCode)
-    : null;
+            ? await requestRoomProof(roomCode)
+            : null;
 
-    const roomProof = proof?.toLowerCase()
-        ?? serverInvitation.room_proof;
+        const roomProof = proof?.toLowerCase()
+            ?? serverInvitation.room_proof;
 
-    const invitedName = typeof invitation === 'object' && invitation !== null
-        ? normalizeRoomName(invitation.name)
-        : null;
+        const invitedName = typeof invitation === 'object' && invitation !== null
+            ? normalizeRoomName(invitation.name)
+            : null;
 
-    const serverRoomName = normalizeRoomName(serverInvitation?.room_name);
+        const serverRoomName = normalizeRoomName(serverInvitation?.room_name);
 
-    const room = {
-        id: roomCode,
-        name: serverRoomName
-            ?? invitedName
-            ?? savedRoom?.name
-            ?? `NonovShare-${roomCode.slice(-4)}`,
-        proof: roomProof,
-    };
-        rememberRoom(room);
-        await openRoom(room);
+        const room = {
+            id: roomCode,
+            name: serverRoomName
+                ?? invitedName
+                ?? savedRoom?.name
+                ?? `NonovShare-${roomCode.slice(-4)}`,
+            proof: roomProof,
+            ...(reopenEmptyRoom ? { emptySince: savedRoom.emptySince } : {}),
+        };
+        if (!reopenEmptyRoom) rememberRoom(room);
+        await openRoom(room, reopenEmptyRoom);
         if (state.room?.id === roomCode) updateRoomUrl(room);
     } catch (error) {
         showToast(error.message, true);
@@ -4482,6 +4577,7 @@ async function openRoom(room, allowEmpty = false) {
     showPublicRoomView();
 
     if (state.room?.id === room.id && state.room?.proof === room.proof) {
+        rememberRoom(room);
         clearUnreadCount('room', room.id);
         renderNavigationSelection();
         return;
@@ -4522,6 +4618,7 @@ async function openRoom(room, allowEmpty = false) {
 
     try {
         await connectRealtime(room, allowEmpty);
+        rememberRoom(room);
         await loadRecentRooms();
         el('#copy-invite').disabled = false;
         el('#show-qr').disabled = false;
@@ -4533,8 +4630,9 @@ async function openRoom(room, allowEmpty = false) {
             return;
         }
         if (error.status === 404) {
+            const retainDuringEmptyGrace = isRoomEmptyWithinRetention(room);
             await leaveRoom();
-            removeRecentRoom(room.id);
+            if (!retainDuringEmptyGrace) removeRecentRoom(room.id);
             showToast('Room tidak ditemukan atau jaringanmu berbeda dari pembuat room.', true);
             return;
         }
@@ -6250,7 +6348,9 @@ async function leaveRoom() {
     for (const transferId of [...state.peers.keys()]) closePeer(transferId);
     for (const userId of [...state.chatPeers.keys()]) closeChatPeer(userId);
     const channel = state.channel;
+    const wasLastKnownMember = state.onlineUsers.size <= 1;
     let roomIsEmpty = false;
+    let presenceChecked = false;
     try {
         await channel?.presence.leave({
             name: state.user.name,
@@ -6258,12 +6358,16 @@ async function leaveRoom() {
             explicitLeave: true,
         });
         if (channel) {
-            roomIsEmpty = (await channel.presence.get()).length === 0;
+            const members = await channel.presence.get();
+            roomIsEmpty = members.length === 0;
+            presenceChecked = true;
         }
     } catch {
         // The connection may already be closed; Ably removes the presence member after disconnect.
     }
-    if (roomIsEmpty) removeRecentRoom(room.id);
+    if (roomIsEmpty || (!presenceChecked && wasLastKnownMember)) {
+        markRecentRoomEmpty(room.id);
+    }
     state.ably?.close();
     state.channel = null;
     state.ably = null;
@@ -6296,6 +6400,7 @@ async function leaveRoom() {
     url.searchParams.delete('room');
     url.searchParams.delete('proof');
     window.history.replaceState({}, '', url);
+    renderNavigationSelection();
 }
 
 async function handleUsernameSubmit(event) {
@@ -6541,6 +6646,9 @@ function bindEvents() {
     el('#call-toggle-camera').addEventListener('click', toggleCallCamera);
     el('#call-dialog').addEventListener('cancel', (event) => event.preventDefault());
     window.addEventListener('pagehide', () => {
+        if (state.room && state.onlineUsers.size <= 1) {
+            markRecentRoomEmpty(state.room.id);
+        }
         markPrivateConnectionsOffline();
         if (state.call) void sendCallSignal(state.call, 'call-end').catch(() => {});
     });

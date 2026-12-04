@@ -6,8 +6,12 @@ const LOCAL_ROOMS_KEY = 'sharing-rooms-v1';
 const THEME_KEY = 'sharing-theme-v1';
 const PRIVATE_CHAT_HISTORY_KEY_PREFIX = 'sharing-private-history-v1';
 const LAST_PRIVATE_CHAT_KEY = 'sharing-private-last-user-v1';
+const PRIVATE_CONNECTION_HISTORY_KEY_PREFIX = 'sharing-private-connections-v1';
 const MAX_PRIVATE_HISTORY_MESSAGES = 100;
 const MAX_PRIVATE_HISTORY_STORAGE_CHARS = 250_000;
+const PRIVATE_RECONNECT_GRACE_MS = 2 * 60 * 1000;
+const PRIVATE_HISTORY_RETENTION_MS = 5 * 60 * 1000;
+const PRIVATE_CONNECTION_HEARTBEAT_MS = 30 * 1000;
 let localStorageAvailable = true;
 
 function loadOrCreateLocalUser() {
@@ -37,6 +41,14 @@ function loadOrCreateLocalUser() {
 
 function normalizeUsername(value) {
     return value.trim().replace(/\s+/g, ' ');
+}
+
+function isValidUsername(name) {
+    return typeof name === 'string'
+        && name.length >= 3
+        && name.length <= 20
+        && normalizeUsername(name) === name
+        && !/[\u0000-\u001F\u007F]/.test(name);
 }
 
 function saveUsername(value) {
@@ -107,8 +119,12 @@ const state = {
     selectedPrivateUser: null,
     pendingPresenceLeaves: new Map(),
     pendingPrivatePresenceLeaves: new Map(),
+    privateApprovalTimers: new Map(),
+    privateHistoryExpiryTimers: new Map(),
+    privateConnectionHeartbeatTimer: null,
     privateMessageHistory: [],
     privateHistoryByUser: new Map(),
+    privateConnectionHistory: new Map(),
     privateMessages: new Set(),
     privateSelectedFile: null,
     privateFileTransfers: new Map(),
@@ -127,7 +143,7 @@ const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 // sendiri agar lawan bicara tahu koneksi dan riwayat lama sudah tidak berlaku.
 const PRIVATE_SESSION_ID = crypto.randomUUID();
 // Mobile browsers may briefly drop realtime connections while the page is backgrounded.
-const PRESENCE_LEAVE_GRACE_MS = 2 * 60 * 1000;
+const PRESENCE_LEAVE_GRACE_MS = PRIVATE_RECONNECT_GRACE_MS;
 const LEGACY_PRIVATE_HISTORY_PREFIX = 'sharing-private-chat:';
 const MAX_VOICE_NOTE_SECONDS = 120;
 const MIN_VOICE_NOTE_SECONDS = 1;
@@ -216,6 +232,18 @@ async function connectPrivateNetwork(fingerprint) {
         && state.privateNetworkFingerprint === fingerprint
     ) return;
 
+    for (const user of state.privateOnlineUsers.values()) {
+        markPrivateConnectionOffline(user.id, user.name);
+    }
+
+    for (const [userId, peer] of state.privateChatPeers) {
+        markPrivateConnectionOffline(userId, peer.user.name);
+    }
+
+    for (const userId of [...state.privateChatPeers.keys()]) {
+        resetPrivateSession(userId, 'Jaringan berubah. Panggilan berakhir.');
+    }
+
     state.privateAbly?.close();
 
     state.privateAbly = null;
@@ -294,26 +322,34 @@ function handlePrivatePresence(member) {
             && memberSession !== known.session
         ) return;
 
+        markPrivateConnectionOffline(userId, known?.name);
+        if (state.selectedPrivateUser?.id === userId) {
+            el('#private-chat-status').textContent =
+                'Koneksi terputus. Chat akan tersambung otomatis jika kembali dalam 2 menit.';
+        }
+
         const removeUser = () => {
             const current = state.privateOnlineUsers.get(userId);
             if (!current || (current.session && memberSession !== current.session)) return;
 
             state.privateOnlineUsers.delete(userId);
-            resetPrivateSession(userId, `${current.name} terputus. Panggilan berakhir.`);
+            resetPrivateSession(
+                userId,
+                `${current.name} terputus. Panggilan berakhir.`,
+                true,
+            );
 
             if (state.selectedPrivateUser?.id === userId) {
                 el('#private-chat-status').textContent =
-                    `${current.name} offline. Riwayat chat tetap tersimpan.`;
+                    state.privateConnectionHistory.get(userId)?.approved
+                        ? `${current.name} offline. Chat otomatis tersambung jika kembali dalam 2 menit.`
+                        : `${current.name} offline lebih dari 2 menit. Persetujuan diperlukan untuk menyambung kembali.`;
             }
 
             renderPrivateOnlineUsers();
         };
 
-        if (member.data?.explicitLeave === true) {
-            removeUser();
-        } else {
-            deferPresenceLeave(state.pendingPrivatePresenceLeaves, userId, removeUser);
-        }
+        deferPresenceLeave(state.pendingPrivatePresenceLeaves, userId, removeUser);
 
         return;
     }
@@ -321,6 +357,7 @@ function handlePrivatePresence(member) {
     cancelPresenceLeave(state.pendingPrivatePresenceLeaves, userId);
 
     if (identity.fingerprint !== state.privateNetworkFingerprint) {
+        markPrivateConnectionOffline(userId, known?.name ?? member.data?.name);
         state.privateOnlineUsers.delete(userId);
         resetPrivateSession(userId, 'Pengguna terputus. Panggilan berakhir.');
         if (state.selectedPrivateUser?.id === userId) {
@@ -329,6 +366,7 @@ function handlePrivatePresence(member) {
         }
     } else {
         if (known?.session && memberSession && memberSession !== known.session) {
+            markPrivateConnectionOffline(userId, known.name);
             resetPrivateSession(
                 userId,
                 `${known.name} memuat ulang halaman. Panggilan berakhir.`,
@@ -347,12 +385,26 @@ function handlePrivatePresence(member) {
             session: memberSession ?? known?.session ?? null,
         };
         state.privateOnlineUsers.set(userId, onlineUser);
+        const peer = state.privateChatPeers.get(userId);
+        if (peer) peer.user = onlineUser;
+        const reconnectStatus = restorePrivateConnection(onlineUser);
+        if (isValidUsername(member.data?.name)) {
+            updatePrivateMessageAuthor(userId, userId, onlineUser.name);
+        }
 
-        if (!known && state.selectedPrivateUser?.id === userId) {
+        if (state.selectedPrivateUser?.id === userId) {
             state.selectedPrivateUser = onlineUser;
             el('#private-chat-title').textContent = onlineUser.name;
-            el('#private-chat-status').textContent =
-                'Pengguna kembali online. Pilih namanya untuk terhubung kembali.';
+            if (reconnectStatus === 'reconnected') {
+                el('#private-chat-status').textContent =
+                    'Koneksi dipulihkan otomatis. Menghubungkan kembali...';
+            } else if (reconnectStatus === 'approval-required') {
+                el('#private-chat-status').textContent =
+                    'Waktu sambung ulang habis. Pilih pengguna untuk meminta persetujuan lagi.';
+            } else if (!known) {
+                el('#private-chat-status').textContent =
+                    'Pengguna kembali online. Pilih namanya untuk terhubung kembali.';
+            }
         }
     }
 
@@ -386,10 +438,342 @@ function clearPendingPresenceLeaves(pendingLeaves) {
     pendingLeaves.clear();
 }
 
-function resetPrivateSession(userId, callEndedMessage) {
+function privateConnectionHistoryKey() {
+    return `${PRIVATE_CONNECTION_HISTORY_KEY_PREFIX}:${state.user.id}`;
+}
+
+function persistPrivateConnectionHistory() {
+    try {
+        window.localStorage.setItem(
+            privateConnectionHistoryKey(),
+            JSON.stringify([...state.privateConnectionHistory.values()]),
+        );
+    } catch (error) {
+        console.error('Gagal menyimpan riwayat koneksi pribadi.', error);
+        showToast('Riwayat koneksi pribadi tidak dapat disimpan di browser.', true);
+    }
+}
+
+function loadPrivateConnectionHistory() {
+    let records;
+
+    try {
+        records = JSON.parse(
+            window.localStorage.getItem(privateConnectionHistoryKey()) ?? '[]',
+        );
+    } catch (error) {
+        console.error('Gagal membaca riwayat koneksi pribadi.', error);
+        showToast('Riwayat koneksi pribadi tidak dapat dibaca dari browser.', true);
+        return;
+    }
+
+    if (!Array.isArray(records)) return;
+
+    const now = Date.now();
+    let changed = false;
+
+    for (const saved of records) {
+        if (
+            !saved
+            || !/^[0-9a-f-]{36}$/i.test(saved.id)
+            || typeof saved.name !== 'string'
+            || !Number.isFinite(saved.lastConnectedAt)
+            || typeof saved.approved !== 'boolean'
+        ) continue;
+
+        const disconnectedAt = Number.isFinite(saved.disconnectedAt)
+            ? saved.disconnectedAt
+            : saved.lastConnectedAt;
+        const elapsed = now - disconnectedAt;
+
+        if (elapsed >= PRIVATE_HISTORY_RETENTION_MS) {
+            deletePrivateConversationHistory(saved.id);
+            forgetLastPrivateUser(saved.id);
+            changed = true;
+            continue;
+        }
+
+        const record = {
+            id: saved.id,
+            name: saved.name.slice(0, 40),
+            approved: saved.approved && elapsed < PRIVATE_RECONNECT_GRACE_MS,
+            disconnectedAt,
+            lastConnectedAt: saved.lastConnectedAt,
+        };
+        if (record.approved) {
+            state.approvedPrivateUsers.add(record.id);
+        } else if (saved.approved) {
+            changed = true;
+        }
+
+        state.privateConnectionHistory.set(record.id, record);
+        schedulePrivateConnectionTimers(record.id);
+    }
+
+    if (changed) persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+}
+
+function cancelPrivateConnectionTimers(userId) {
     userId = String(userId);
 
-    closePrivateChatPeer(userId);
+    for (const timers of [state.privateApprovalTimers, state.privateHistoryExpiryTimers]) {
+        const timer = timers.get(userId);
+        if (timer !== undefined) window.clearTimeout(timer);
+        timers.delete(userId);
+    }
+}
+
+function schedulePrivateConnectionTimers(userId) {
+    userId = String(userId);
+    cancelPrivateConnectionTimers(userId);
+
+    const record = state.privateConnectionHistory.get(userId);
+    if (!record || record.disconnectedAt === null) return;
+
+    const elapsed = Date.now() - record.disconnectedAt;
+
+    if (record.approved) {
+        state.privateApprovalTimers.set(userId, window.setTimeout(
+            () => expirePrivateConnectionApproval(userId),
+            Math.max(0, PRIVATE_RECONNECT_GRACE_MS - elapsed),
+        ));
+    }
+
+    state.privateHistoryExpiryTimers.set(userId, window.setTimeout(
+        () => expirePrivateConnectionHistory(userId),
+        Math.max(0, PRIVATE_HISTORY_RETENTION_MS - elapsed),
+    ));
+}
+
+function rememberPrivateConnection(user, approved) {
+    const userId = String(user.id);
+    const now = Date.now();
+    const record = {
+        id: userId,
+        name: user.name,
+        approved,
+        disconnectedAt: null,
+        lastConnectedAt: now,
+    };
+
+    state.privateConnectionHistory.set(userId, record);
+    if (approved) state.approvedPrivateUsers.add(userId);
+    cancelPrivateConnectionTimers(userId);
+    persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+}
+
+function markPrivateConnectionOnline(userId, name) {
+    userId = String(userId);
+    const record = state.privateConnectionHistory.get(userId);
+    if (!record) return;
+
+    record.name = name;
+    record.approved = state.approvedPrivateUsers.has(userId);
+    record.disconnectedAt = null;
+    record.lastConnectedAt = Date.now();
+    cancelPrivateConnectionTimers(userId);
+    persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+}
+
+function markPrivateConnectionOffline(userId, name) {
+    userId = String(userId);
+    let record = state.privateConnectionHistory.get(userId);
+
+    if (!record && !state.approvedPrivateUsers.has(userId)) return;
+
+    if (!record) {
+        record = {
+            id: userId,
+            name: name || `Pengguna ${userId}`,
+            approved: true,
+            disconnectedAt: null,
+            lastConnectedAt: Date.now(),
+        };
+        state.privateConnectionHistory.set(userId, record);
+    }
+
+    if (name) record.name = name;
+    record.approved = record.approved || state.approvedPrivateUsers.has(userId);
+    if (record.disconnectedAt === null) record.disconnectedAt = Date.now();
+    persistPrivateConnectionHistory();
+    schedulePrivateConnectionTimers(userId);
+    renderPrivateConnectionHistory();
+}
+
+function restorePrivateConnection(user) {
+    const userId = String(user.id);
+    const record = state.privateConnectionHistory.get(userId);
+    if (!record || record.disconnectedAt === null) return null;
+
+    const elapsed = Date.now() - record.disconnectedAt;
+    if (elapsed >= PRIVATE_HISTORY_RETENTION_MS) {
+        expirePrivateConnectionHistory(userId);
+        return 'expired';
+    }
+
+    cancelPrivateConnectionTimers(userId);
+
+    const reconnectApproved =
+        record.approved && elapsed < PRIVATE_RECONNECT_GRACE_MS;
+    record.name = user.name;
+    record.approved = reconnectApproved;
+    record.disconnectedAt = null;
+    record.lastConnectedAt = Date.now();
+
+    if (reconnectApproved) {
+        state.approvedPrivateUsers.add(userId);
+    } else {
+        state.approvedPrivateUsers.delete(userId);
+    }
+
+    persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+
+    const existingPeer = state.privateChatPeers.get(userId);
+    if (reconnectApproved && existingPeer?.channel?.readyState !== 'open') {
+        closePrivateChatPeer(userId);
+    }
+
+    if (
+        reconnectApproved
+        && String(state.user.id) < userId
+        && state.privateChatPeers.get(userId)?.channel?.readyState !== 'open'
+    ) {
+        void startPrivateChatOffer(user);
+    }
+
+    return reconnectApproved ? 'reconnected' : 'approval-required';
+}
+
+function expirePrivateConnectionApproval(userId) {
+    userId = String(userId);
+    const record = state.privateConnectionHistory.get(userId);
+    if (!record || !record.approved || record.disconnectedAt === null) return;
+
+    if (Date.now() - record.disconnectedAt < PRIVATE_RECONNECT_GRACE_MS) {
+        schedulePrivateConnectionTimers(userId);
+        return;
+    }
+
+    state.privateApprovalTimers.delete(userId);
+    record.approved = false;
+    state.approvedPrivateUsers.delete(userId);
+    resetPrivateSession(
+        userId,
+        'Persetujuan koneksi berakhir. Panggilan berakhir.',
+        true,
+    );
+    persistPrivateConnectionHistory();
+
+    if (state.selectedPrivateUser?.id === userId) {
+        el('#private-chat-status').textContent =
+            'Koneksi terputus lebih dari 2 menit. Persetujuan diperlukan untuk menyambung kembali.';
+        updatePrivateComposer();
+    }
+
+    renderPrivateConnectionHistory();
+}
+
+function expirePrivateConnectionHistory(userId) {
+    userId = String(userId);
+    const record = state.privateConnectionHistory.get(userId);
+    if (!record || record.disconnectedAt === null) return;
+
+    if (Date.now() - record.disconnectedAt < PRIVATE_HISTORY_RETENTION_MS) {
+        schedulePrivateConnectionTimers(userId);
+        return;
+    }
+
+    cancelPrivateConnectionTimers(userId);
+    state.privateConnectionHistory.delete(userId);
+    state.approvedPrivateUsers.delete(userId);
+    resetPrivateSession(
+        userId,
+        'Riwayat chat kedaluwarsa. Panggilan berakhir.',
+        true,
+    );
+    deletePrivateConversationHistory(userId);
+    forgetLastPrivateUser(userId);
+
+    if (state.selectedPrivateUser?.id === userId) {
+        state.selectedPrivateUser = null;
+        state.privateMessageHistory = [];
+        state.privateMessages.clear();
+        restorePreviousChatView();
+    }
+
+    persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+}
+
+function deletePrivateConversationHistory(userId) {
+    userId = String(userId);
+    state.privateHistoryByUser.delete(userId);
+
+    try {
+        window.localStorage.removeItem(privateChatHistoryKey(userId));
+    } catch (error) {
+        console.error('Gagal menghapus riwayat chat pribadi.', error);
+        showToast('Riwayat chat pribadi tidak dapat dihapus dari browser.', true);
+    }
+}
+
+function markPrivateConnectionsOffline() {
+    const now = Date.now();
+    let changed = false;
+
+    for (const record of state.privateConnectionHistory.values()) {
+        if (!record.approved || record.disconnectedAt !== null) continue;
+        record.disconnectedAt = now;
+        schedulePrivateConnectionTimers(record.id);
+        changed = true;
+    }
+
+    if (changed) persistPrivateConnectionHistory();
+}
+
+function refreshPrivateConnectionHeartbeat() {
+    const now = Date.now();
+    let changed = false;
+
+    for (const [userId, peer] of state.privateChatPeers) {
+        if (
+            !state.approvedPrivateUsers.has(userId)
+            || peer.channel?.readyState !== 'open'
+            || peer.pc.connectionState !== 'connected'
+        ) continue;
+
+        const record = state.privateConnectionHistory.get(userId);
+        if (!record) continue;
+
+        record.name = peer.user.name;
+        record.disconnectedAt = null;
+        record.lastConnectedAt = now;
+        cancelPrivateConnectionTimers(userId);
+        changed = true;
+    }
+
+    if (changed) persistPrivateConnectionHistory();
+
+    for (const [userId, record] of state.privateConnectionHistory) {
+        if (record.disconnectedAt === null) continue;
+
+        const elapsed = now - record.disconnectedAt;
+        if (elapsed >= PRIVATE_HISTORY_RETENTION_MS) {
+            expirePrivateConnectionHistory(userId);
+        } else if (record.approved && elapsed >= PRIVATE_RECONNECT_GRACE_MS) {
+            expirePrivateConnectionApproval(userId);
+        }
+    }
+}
+
+function resetPrivateSession(userId, callEndedMessage, clearApproval = false) {
+    userId = String(userId);
+
+    closePrivateChatPeer(userId, clearApproval);
 
     for (const [transferId, transfer] of state.privateFileTransfers) {
         if (transfer.senderId !== userId && transfer.receiverId !== userId) continue;
@@ -481,6 +865,78 @@ function renderPrivateOnlineUsers() {
     }
 }
 
+function renderPrivateConnectionHistory() {
+    const list = el('#private-connection-history');
+    const count = el('#private-history-count');
+    if (!list || !count) return;
+
+    const entries = [...state.privateConnectionHistory.values()]
+        .filter((entry) => entry.disconnectedAt !== null)
+        .sort((a, b) => b.disconnectedAt - a.disconnectedAt);
+
+    count.textContent = String(entries.length);
+    list.replaceChildren();
+
+    if (!entries.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-note';
+        empty.textContent = 'Belum ada riwayat koneksi.';
+        list.append(empty);
+        return;
+    }
+
+    for (const entry of entries) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'private-user-button';
+        button.classList.toggle(
+            'is-selected',
+            state.selectedPrivateUser?.id === entry.id,
+        );
+
+        const avatar = document.createElement('span');
+        avatar.className = 'avatar';
+        avatar.textContent = entry.name.trim().charAt(0).toUpperCase() || '?';
+
+        const copy = document.createElement('span');
+        copy.className = 'member-copy';
+
+        const name = document.createElement('strong');
+        name.textContent = entry.name;
+
+        const status = document.createElement('small');
+        status.className = 'private-user-status is-disconnected';
+        status.textContent = entry.approved
+            ? 'Offline · sambung otomatis jika kembali <2 menit'
+            : 'Offline · persetujuan baru diperlukan';
+
+        copy.append(name, status);
+        button.append(avatar, copy);
+        button.addEventListener('click', () => {
+            void openPrivateConnectionHistory(entry);
+        });
+        list.append(button);
+    }
+}
+
+async function openPrivateConnectionHistory(entry) {
+    if (state.voiceRecorder) {
+        await finishVoiceRecording(false);
+    }
+
+    state.selectedPrivateUser = { id: entry.id, name: entry.name };
+    rememberLastPrivateUser(state.selectedPrivateUser);
+    showPrivateChatView();
+    el('#private-chat-title').textContent = entry.name;
+    el('#private-chat-status').textContent = entry.approved
+        ? 'Pengguna offline. Koneksi akan dipulihkan otomatis jika kembali dalam 2 menit.'
+        : 'Pengguna offline. Persetujuan baru diperlukan untuk menyambung kembali.';
+    loadPrivateMessages(entry.id);
+    updatePrivateComposer();
+    renderCallButtons();
+    renderPrivateFileTransfers();
+}
+
 function getPrivateUserConnectionStatus(userId) {
     const peer = state.privateChatPeers.get(userId);
 
@@ -498,6 +954,10 @@ function getPrivateUserConnectionStatus(userId) {
         }
 
         return { label: 'Menghubungkan...', className: 'is-pending' };
+    }
+
+    if (state.privateConnectionHistory.get(userId)?.approved === false) {
+        return { label: 'Online · persetujuan diperlukan', className: 'is-pending' };
     }
 
     return { label: 'Online · belum terhubung', className: 'is-idle' };
@@ -535,6 +995,47 @@ function restorePreviousChatView() {
     state.privatePreviousView = null;
 }
 
+function updatePrivateComposer() {
+    const userId = state.selectedPrivateUser
+        ? String(state.selectedPrivateUser.id)
+        : '';
+    const peer = userId ? state.privateChatPeers.get(userId) : null;
+    const canSend = Boolean(
+        userId
+        && state.approvedPrivateUsers.has(userId)
+        && peer?.channel?.readyState === 'open',
+    );
+    const placeholder = canSend
+        ? 'Tulis pesan pribadi...'
+        : state.pendingPrivateRequests.has(userId)
+            ? 'Menunggu persetujuan pengguna...'
+            : state.approvedPrivateUsers.has(userId)
+                ? 'Menghubungkan...'
+                : 'Pilih pengguna untuk meminta koneksi...';
+    const emptyMessage = el('#private-chat-messages').querySelector('.chat-empty');
+
+    el('#private-chat-input').disabled = !canSend;
+    el('#private-chat-input').placeholder = placeholder;
+    el('#private-attach-button').disabled = !canSend;
+    el('#private-sticker-button').disabled = !canSend;
+    el('#private-voice-button').disabled = !canSend;
+    el('#private-send-button').disabled = !canSend;
+    const voiceSend = el('#private-voice-send');
+    if (voiceSend) voiceSend.disabled = !canSend;
+
+    if (emptyMessage) {
+        emptyMessage.textContent = canSend
+            ? 'Belum ada pesan pribadi. Mulai percakapan.'
+            : state.pendingPrivateRequests.has(userId)
+                ? 'Menunggu persetujuan pengguna sebelum kamu dapat mengirim pesan.'
+                : state.approvedPrivateUsers.has(userId)
+                    ? 'Persetujuan diterima. Menghubungkan...'
+                    : userId
+                        ? 'Chat dapat dimulai setelah pengguna menerima permintaan.'
+                        : 'Belum ada pesan pribadi. Mulai percakapan.';
+    }
+}
+
 async function selectPrivateUser(user) {
     if (state.voiceRecorder) {
         await finishVoiceRecording(false);
@@ -542,15 +1043,17 @@ async function selectPrivateUser(user) {
 
     state.selectedPrivateUser = user;
     rememberLastPrivateUser(user);
+    updatePrivateComposer();
 
     showPrivateChatView();
 
     el('#private-chat-title').textContent = user.name;
-    el('#private-chat-status').textContent = 'Menunggu persetujuan...';
+    el('#private-chat-status').textContent = 'Menunggu persetujuan pengguna...';
 
     renderPrivateOnlineUsers();
     renderCallButtons();
     loadPrivateMessages(user.id);
+    updatePrivateComposer();
     renderPrivateFileTransfers();
 
     const userId = String(user.id);
@@ -584,15 +1087,17 @@ async function selectPrivateUser(user) {
             name: user.name,
             time: Date.now(),
         });
+        updatePrivateComposer();
         renderPrivateOnlineUsers();
 
         await sendPrivateSignal(userId, 'private-chat-request', {});
 
         el('#private-chat-status').textContent =
-            'Permintaan dikirim. Menunggu persetujuan...';
+            'Permintaan dikirim. Menunggu persetujuan pengguna...';
 
     } catch (error) {
         state.pendingPrivateRequests.delete(userId);
+        updatePrivateComposer();
         renderPrivateOnlineUsers();
 
         el('#private-chat-status').textContent =
@@ -609,19 +1114,7 @@ function loadPrivateMessages(userId) {
     let history = state.privateHistoryByUser.get(userId);
 
     if (!history) {
-        try {
-            const stored = JSON.parse(
-                window.localStorage.getItem(privateChatHistoryKey(userId)) ?? '[]',
-            );
-            history = Array.isArray(stored)
-                ? stored.map(normalizeStoredPrivateMessage).filter(Boolean).slice(-MAX_PRIVATE_HISTORY_MESSAGES)
-                : [];
-        } catch (error) {
-            console.error('Gagal membaca riwayat chat pribadi.', error);
-            showToast('Riwayat chat pribadi tidak dapat dibaca dari browser.', true);
-            history = [];
-        }
-
+        history = readPrivateConversation(userId);
         state.privateHistoryByUser.set(userId, history);
     }
 
@@ -640,6 +1133,21 @@ function loadPrivateMessages(userId) {
         empty.className = 'chat-empty';
         empty.textContent = 'Belum ada pesan pribadi. Mulai percakapan.';
         list.append(empty);
+    }
+}
+
+function readPrivateConversation(userId) {
+    try {
+        const stored = JSON.parse(
+            window.localStorage.getItem(privateChatHistoryKey(userId)) ?? '[]',
+        );
+        return Array.isArray(stored)
+            ? stored.map(normalizeStoredPrivateMessage).filter(Boolean).slice(-MAX_PRIVATE_HISTORY_MESSAGES)
+            : [];
+    } catch (error) {
+        console.error('Gagal membaca riwayat chat pribadi.', error);
+        showToast('Riwayat chat pribadi tidak dapat dibaca dari browser.', true);
+        return [];
     }
 }
 
@@ -671,8 +1179,15 @@ function rememberLastPrivateUser(user) {
     }
 }
 
-function forgetLastPrivateUser() {
+function forgetLastPrivateUser(userId = null) {
     try {
+        if (userId !== null) {
+            const lastUser = JSON.parse(
+                window.localStorage.getItem(LAST_PRIVATE_CHAT_KEY) ?? 'null',
+            );
+            if (String(lastUser?.id) !== String(userId)) return;
+        }
+
         window.localStorage.removeItem(LAST_PRIVATE_CHAT_KEY);
     } catch (error) {
         console.error('Gagal menghapus pilihan percakapan terakhir.', error);
@@ -705,7 +1220,9 @@ function restoreLastPrivateChat() {
     el('#private-chat-title').textContent = user.name;
     el('#private-chat-status').textContent =
         'Riwayat chat dipulihkan. Menunggu pengguna online.';
+    updatePrivateComposer();
     loadPrivateMessages(user.id);
+    updatePrivateComposer();
     renderCallButtons();
 }
 
@@ -793,6 +1310,94 @@ function savePrivateConversation(userId, messages) {
     }
 }
 
+function renameMessageAuthor(messages, userId, name) {
+    let changed = false;
+
+    for (const message of messages) {
+        if (
+            String(message.user_id) === String(userId)
+            && message.user_name !== name
+        ) {
+            message.user_name = name;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+function updateMessageAuthorLabels(containerSelector, userId, name) {
+    if (String(userId) === String(state.user.id)) return;
+
+    for (const row of el(containerSelector).querySelectorAll('.chat-message')) {
+        if (row.dataset.userId !== String(userId)) continue;
+        const label = row.querySelector('.message-meta strong');
+        if (label) label.textContent = name;
+    }
+}
+
+function updateRoomMessageAuthor(userId, name) {
+    if (renameMessageAuthor(state.messageHistory, userId, name)) {
+        saveLocalMessages();
+    }
+
+    updateMessageAuthorLabels('#chat-messages', userId, name);
+}
+
+function updatePrivateMessageAuthor(peerId, userId, name) {
+    peerId = String(peerId);
+    userId = String(userId);
+    const history = state.privateHistoryByUser.get(peerId)
+        ?? readPrivateConversation(peerId);
+    state.privateHistoryByUser.set(peerId, history);
+
+    let changed = renameMessageAuthor(history, userId, name);
+    const isSelected = state.selectedPrivateUser?.id === peerId;
+
+    if (isSelected) {
+        changed = renameMessageAuthor(state.privateMessageHistory, userId, name) || changed;
+    }
+
+    if (changed) {
+        savePrivateConversation(
+            peerId,
+            isSelected ? state.privateMessageHistory : history,
+        );
+    }
+
+    if (isSelected) {
+        updateMessageAuthorLabels('#private-chat-messages', userId, name);
+    }
+}
+
+function updateOwnMessageAuthors(name) {
+    const userId = String(state.user.id);
+    updateRoomMessageAuthor(userId, name);
+
+    const privateHistoryPrefix =
+        `${PRIVATE_CHAT_HISTORY_KEY_PREFIX}:${state.user.id}:`;
+    const conversationIds = new Set(state.privateHistoryByUser.keys());
+
+    try {
+        for (const key of Object.keys(window.localStorage)) {
+            if (key.startsWith(privateHistoryPrefix)) {
+                conversationIds.add(key.slice(privateHistoryPrefix.length));
+            }
+        }
+    } catch (error) {
+        console.error('Gagal mencari riwayat chat pribadi.', error);
+        showToast('Sebagian riwayat chat pribadi mungkin belum diperbarui.', true);
+    }
+
+    if (state.selectedPrivateUser) {
+        conversationIds.add(String(state.selectedPrivateUser.id));
+    }
+
+    for (const peerId of conversationIds) {
+        updatePrivateMessageAuthor(peerId, userId, name);
+    }
+}
+
 function renderPrivateMessage(message) {
     const list = el('#private-chat-messages');
     list.querySelector('.chat-empty')?.remove();
@@ -801,6 +1406,7 @@ function renderPrivateMessage(message) {
 
     const row = document.createElement('article');
     row.className = `chat-message${own ? ' is-own' : ''}`;
+    row.dataset.userId = String(message.user_id);
 
     const meta = document.createElement('div');
     meta.className = 'message-meta';
@@ -886,12 +1492,25 @@ function makePrivateChatPeer(user, initiator) {
     });
 
     peer.pc.addEventListener('connectionstatechange', () => {
+        if (peer.pc.connectionState === 'connected') {
+            markPrivateConnectionOnline(userId, peer.user.name);
+        }
+
+        if (peer.pc.connectionState === 'disconnected') {
+            markPrivateConnectionOffline(userId, peer.user.name);
+            if (state.selectedPrivateUser?.id === userId) {
+                el('#private-chat-status').textContent =
+                    'Koneksi terputus sementara. Mencoba menyambung kembali...';
+            }
+        }
+
         if (peer.pc.connectionState === 'failed') {
+            markPrivateConnectionOffline(userId, peer.user.name);
             closePrivateChatPeer(userId);
 
             if (state.selectedPrivateUser?.id === userId) {
                 el('#private-chat-status').textContent =
-                    'Koneksi gagal. Coba pilih pengguna lagi.';
+                    'Koneksi terputus. Mencoba menyambung kembali...';
             }
         }
     });
@@ -948,14 +1567,26 @@ function bindPrivateChatChannel(userId, channel) {
     });
 
     channel.addEventListener('open', () => {
+        markPrivateConnectionOnline(String(userId), peer.user.name);
         renderPrivateOnlineUsers();
 
         if (state.selectedPrivateUser?.id === String(userId)) {
             el('#private-chat-status').textContent = 'P2P terhubung';
+            updatePrivateComposer();
         }
     });
 
-    channel.addEventListener('close', renderPrivateOnlineUsers);
+    channel.addEventListener('close', () => {
+        if (
+            state.privateChatPeers.get(String(userId)) === peer
+            && peer.pc.connectionState !== 'connected'
+            && state.approvedPrivateUsers.has(String(userId))
+        ) {
+            markPrivateConnectionOffline(String(userId), peer.user.name);
+        }
+        renderPrivateOnlineUsers();
+        updatePrivateComposer();
+    });
 }
 
 function bindPrivateFileChannel(userId, channel) {
@@ -1518,7 +2149,7 @@ function privateFileStatus(transfer) {
     return labels[transfer.status] || transfer.status;
 }
 
-function closePrivateChatPeer(userId) {
+function closePrivateChatPeer(userId, clearApproval = false) {
     userId = String(userId);
 
     const peer = state.privateChatPeers.get(userId);
@@ -1531,9 +2162,10 @@ function closePrivateChatPeer(userId) {
     state.privateChatPeers.delete(userId);
     state.privateChatCandidates.delete(userId);
     state.pendingPrivateRequests.delete(userId);
-    state.approvedPrivateUsers.delete(userId);
+    if (clearApproval) state.approvedPrivateUsers.delete(userId);
 
     discardIncomingVoiceNotes('private', userId);
+    updatePrivateComposer();
 
     renderPrivateOnlineUsers();
 }
@@ -1560,6 +2192,7 @@ async function startPrivateChatOffer(user) {
             description: peer.pc.localDescription,
         });
     } catch (error) {
+        markPrivateConnectionOffline(user.id, user.name);
         closePrivateChatPeer(user.id);
         showToast(`Chat pribadi gagal dimulai: ${error.message}`, true);
     }
@@ -1639,6 +2272,7 @@ async function handlePrivateSignal(message) {
             }
 
             state.approvedPrivateUsers.add(from);
+            rememberPrivateConnection(user, true);
             renderPrivateOnlineUsers();
 
             await sendPrivateSignal(
@@ -1649,6 +2283,7 @@ async function handlePrivateSignal(message) {
 
             state.selectedPrivateUser = user;
             rememberLastPrivateUser(user);
+            updatePrivateComposer();
 
             showPrivateChatView();
 
@@ -1658,12 +2293,15 @@ async function handlePrivateSignal(message) {
 
             renderPrivateOnlineUsers();
             loadPrivateMessages(user.id);
+            updatePrivateComposer();
             return;
         }
 
-            if (signal.type === 'private-chat-request-accepted') {
+        if (signal.type === 'private-chat-request-accepted') {
             state.pendingPrivateRequests.delete(from);
             state.approvedPrivateUsers.add(from);
+            rememberPrivateConnection(user, true);
+            updatePrivateComposer();
             renderPrivateOnlineUsers();
 
             if (state.selectedPrivateUser?.id === from) {
@@ -1678,6 +2316,7 @@ async function handlePrivateSignal(message) {
         if (signal.type === 'private-chat-request-rejected') {
             state.pendingPrivateRequests.delete(from);
             state.approvedPrivateUsers.delete(from);
+            updatePrivateComposer();
             renderPrivateOnlineUsers();
 
             if (state.selectedPrivateUser?.id === from) {
@@ -1723,6 +2362,7 @@ async function handlePrivateSignal(message) {
 
                 renderPrivateOnlineUsers();
                 loadPrivateMessages(user.id);
+                updatePrivateComposer();
             }
 
         } else if (signal.type === 'private-chat-answer') {
@@ -1780,7 +2420,15 @@ async function sendPrivateChat(event) {
 
     const peer = state.privateChatPeers.get(user.id);
 
+    if (!state.approvedPrivateUsers.has(String(user.id))) {
+        el('#private-chat-status').textContent =
+            'Menunggu persetujuan pengguna...';
+        updatePrivateComposer();
+        return;
+    }
+
     if (peer?.channel?.readyState !== 'open') {
+        updatePrivateComposer();
         showToast('Koneksi P2P belum siap. Tunggu sebentar.', true);
         return;
     }
@@ -3030,9 +3678,15 @@ function showToast(message, isError = false) {
 
 function initializeApp() {
     purgeLegacyPrivateHistory();
+    loadPrivateConnectionHistory();
     el('#top-user').textContent = state.user.name;
+    updatePrivateComposer();
     void loadRecentRooms();
     void loadPublicIp();
+    state.privateConnectionHeartbeatTimer = window.setInterval(
+        refreshPrivateConnectionHeartbeat,
+        PRIVATE_CONNECTION_HEARTBEAT_MS,
+    );
     if (inviteCode) {
         el('#room-code').value = inviteProof ? `${inviteCode}.${inviteProof}` : inviteCode;
         void joinRoom({
@@ -3552,6 +4206,12 @@ function handlePresence(member) {
         };
         state.blockedNetworkPeers.delete(clientId);
         state.onlineUsers.set(clientId, user);
+        const peer = state.chatPeers.get(clientId);
+        if (peer) peer.user = user;
+        if (isValidUsername(member.data?.name)) {
+            updateRoomMessageAuthor(clientId, user.name);
+        }
+
         if (
             state.presenceEntered
             && clientId !== String(state.user.id)
@@ -3853,6 +4513,7 @@ function addChatMessage(message) {
     const own = String(message.user_id) === String(state.user.id);
     const row = document.createElement('article');
     row.className = `chat-message${own ? ' is-own' : ''}`;
+    row.dataset.userId = String(message.user_id);
     const meta = document.createElement('div');
     meta.className = 'message-meta';
     const name = document.createElement('strong');
@@ -4789,6 +5450,7 @@ async function handleUsernameSubmit(event) {
     const errorElement = el('#username-error');
     errorElement.textContent = '';
 
+    const previousName = state.user.name;
     let name;
 
     try {
@@ -4841,6 +5503,8 @@ async function handleUsernameSubmit(event) {
     } else {
         showToast('Username berhasil diperbarui.');
     }
+
+    if (previousName !== name) updateOwnMessageAuthors(name);
 }
 
 
@@ -4849,9 +5513,9 @@ function preferredTheme() {
         const saved = window.localStorage.getItem(THEME_KEY);
         if (saved === 'dark' || saved === 'light') return saved;
     } catch {
-        // localStorage tidak tersedia; ikuti preferensi sistem.
+        // localStorage tidak tersedia; gunakan tema default.
     }
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'light';
 }
 
 function applyTheme(theme) {
@@ -4870,6 +5534,8 @@ function applyTheme(theme) {
 
 function refreshPresenceOnResume() {
     if (document.visibilityState !== 'visible') return;
+
+    refreshPrivateConnectionHeartbeat();
 
     if (state.channel && state.presenceEntered) {
         void state.channel.presence.enter({
@@ -5016,6 +5682,7 @@ function bindEvents() {
     el('#call-toggle-camera').addEventListener('click', toggleCallCamera);
     el('#call-dialog').addEventListener('cancel', (event) => event.preventDefault());
     window.addEventListener('pagehide', () => {
+        markPrivateConnectionsOffline();
         if (state.call) void sendCallSignal(state.call, 'call-end').catch(() => {});
     });
     document.addEventListener('visibilitychange', refreshPresenceOnResume);

@@ -157,6 +157,15 @@
                         <div id="private-online-users" class="private-online-users">
                             <p class="empty-note">Memeriksa pengguna online...</p>
                         </div>
+
+                        <div class="recent-heading private-history-heading">
+                            <span>Riwayat koneksi</span>
+                            <span class="recent-count" id="private-history-count">0</span>
+                        </div>
+
+                        <div id="private-connection-history" class="private-online-users">
+                            <p class="empty-note">Belum ada riwayat koneksi.</p>
+                        </div>
                     </aside>
 
                     <section class="room-panel">

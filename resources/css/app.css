@@ -1635,6 +1635,26 @@ h1, h2, h3 {
     background: var(--soft-accent-soft);
 }
 
+.recent-room-copy {
+    flex: 1;
+}
+
+.unread-badge {
+    min-width: 20px;
+    height: 20px;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    color: #fff;
+    background: #d83b45;
+    font-size: 10px;
+    font-weight: 750;
+    line-height: 1;
+}
+
 .recent-room-icon {
     width: 32px;
     height: 32px;

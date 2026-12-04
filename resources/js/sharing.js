@@ -5,6 +5,7 @@ const LOCAL_USER_KEY = 'sharing-user-v1';
 const LOCAL_ROOMS_KEY = 'sharing-rooms-v1';
 const THEME_KEY = 'sharing-theme-v1';
 const ROOM_CONNECTION_HISTORY_KEY_PREFIX = 'sharing-room-connections-v1';
+const UNREAD_COUNTS_KEY_PREFIX = 'sharing-unread-counts-v1';
 const PRIVATE_CHAT_HISTORY_KEY_PREFIX = 'sharing-private-history-v1';
 const LAST_PRIVATE_CHAT_KEY = 'sharing-private-last-user-v1';
 const PRIVATE_CONNECTION_HISTORY_KEY_PREFIX = 'sharing-private-connections-v1';
@@ -91,6 +92,10 @@ const state = {
     room: null,
     ably: null,
     channel: null,
+    unreadCounts: {
+        room: new Map(),
+        private: new Map(),
+    },
     onlineUsers: new Map(),
     roomConnectionHistory: new Map(),
     roomHistoryExpiryTimers: new Map(),
@@ -141,6 +146,131 @@ const el = (selector) => document.querySelector(selector);
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 const CHUNK_SIZE = 16 * 1024;
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+function unreadCountsKey() {
+    return `${UNREAD_COUNTS_KEY_PREFIX}:${state.user.id}`;
+}
+
+function persistUnreadCounts() {
+    try {
+        window.localStorage.setItem(
+            unreadCountsKey(),
+            JSON.stringify({
+                room: Object.fromEntries(state.unreadCounts.room),
+                private: Object.fromEntries(state.unreadCounts.private),
+            }),
+        );
+    } catch (error) {
+        console.error('Gagal menyimpan jumlah pesan belum dibaca.', error);
+        showToast('Jumlah pesan belum dibaca tidak dapat disimpan di browser.', true);
+    }
+}
+
+function loadUnreadCounts() {
+    let saved;
+    try {
+        saved = JSON.parse(window.localStorage.getItem(unreadCountsKey()) ?? 'null');
+    } catch (error) {
+        console.error('Gagal membaca jumlah pesan belum dibaca.', error);
+        showToast('Jumlah pesan belum dibaca tidak dapat dibaca dari browser.', true);
+        return;
+    }
+
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
+
+    let changed = false;
+    for (const [type, idPattern] of [
+        ['room', /^[A-Z0-9]{12}$/],
+        ['private', /^[0-9a-f-]{36}$/i],
+    ]) {
+        const counts = saved[type];
+        if (!counts || typeof counts !== 'object' || Array.isArray(counts)) continue;
+
+        for (const [id, count] of Object.entries(counts)) {
+            if (!idPattern.test(id) || !Number.isSafeInteger(count) || count < 1 || count > 10000) {
+                changed = true;
+                continue;
+            }
+            state.unreadCounts[type].set(id, count);
+        }
+    }
+
+    if (changed) persistUnreadCounts();
+}
+
+function updateUnreadSidebar(type) {
+    if (type === 'room') {
+        renderRecentRooms(readRecentRooms());
+        return;
+    }
+
+    renderPrivateOnlineUsers();
+    renderPrivateConnectionHistory();
+}
+
+function incrementUnreadCount(type, id) {
+    id = String(id);
+    const counts = state.unreadCounts[type];
+    if (!counts || !id) return;
+
+    counts.set(id, Math.min(10000, (counts.get(id) ?? 0) + 1));
+    persistUnreadCounts();
+    updateUnreadSidebar(type);
+}
+
+function clearUnreadCount(type, id) {
+    id = String(id);
+    const counts = state.unreadCounts[type];
+    if (!counts?.delete(id)) return;
+
+    persistUnreadCounts();
+    updateUnreadSidebar(type);
+}
+
+function unreadCount(type, id) {
+    return state.unreadCounts[type]?.get(String(id)) ?? 0;
+}
+
+function appendUnreadBadge(parent, type, id) {
+    const count = unreadCount(type, id);
+    if (!count) return;
+
+    const badge = document.createElement('span');
+    badge.className = 'unread-badge';
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.setAttribute('aria-label', `${count} pesan belum dibaca`);
+    parent.append(badge);
+}
+
+function isConversationVisible(type, id) {
+    if (document.hidden) return false;
+    if (type === 'room') {
+        return state.room?.id === String(id)
+            && el('#private-chat-panel').hidden
+            && !el('#active-room').hidden;
+    }
+
+    return state.selectedPrivateUser?.id === String(id)
+        && !el('#private-chat-panel').hidden;
+}
+
+function countIncomingMessage(type, id) {
+    if (id == null) return;
+    if (isConversationVisible(type, id)) {
+        clearUnreadCount(type, id);
+    } else {
+        incrementUnreadCount(type, id);
+    }
+}
+
+function clearVisibleConversationUnread() {
+    if (document.hidden) return;
+    if (!el('#private-chat-panel').hidden && state.selectedPrivateUser) {
+        clearUnreadCount('private', state.selectedPrivateUser.id);
+    } else if (state.room && !el('#active-room').hidden) {
+        clearUnreadCount('room', state.room.id);
+    }
+}
 // ID pengguna tetap sama setelah refresh, jadi tiap pemuatan halaman butuh ID sesi
 // sendiri agar lawan bicara tahu koneksi dan riwayat lama sudah tidak berlaku.
 const PRIVATE_SESSION_ID = crypto.randomUUID();
@@ -930,6 +1060,7 @@ function expirePrivateConnectionHistory(userId) {
     }
 
     cancelPrivateConnectionTimers(userId);
+    clearUnreadCount('private', userId);
     state.privateConnectionHistory.delete(userId);
     state.approvedPrivateUsers.delete(userId);
     resetPrivateSession(
@@ -1051,6 +1182,7 @@ function resetPrivateSession(userId, callEndedMessage, clearApproval = false) {
 
 function applyPrivateConversationEnded(userId, statusMessage) {
     userId = String(userId);
+    clearUnreadCount('private', userId);
     state.approvedPrivateUsers.delete(userId);
     state.pendingPrivateRequests.delete(userId);
     const historyDeleted = deletePrivateConversationHistory(userId);
@@ -1147,6 +1279,7 @@ function renderPrivateOnlineUsers() {
 
         copy.append(name, status);
         button.append(avatar, copy);
+        appendUnreadBadge(button, 'private', user.id);
 
         button.addEventListener('click', () => {
             void selectPrivateUser(user);
@@ -1203,6 +1336,7 @@ function renderPrivateConnectionHistory() {
 
         copy.append(name, status);
         button.append(avatar, copy);
+        appendUnreadBadge(button, 'private', entry.id);
         button.addEventListener('click', () => {
             void openPrivateConnectionHistory(entry);
         });
@@ -1267,6 +1401,7 @@ function showPrivateChatView() {
     el('#active-room').hidden = true;
     el('#private-chat-panel').hidden = false;
     renderNavigationSelection();
+    clearVisibleConversationUnread();
 }
 
 function restorePreviousChatView() {
@@ -1286,6 +1421,7 @@ function restorePreviousChatView() {
 
     state.privatePreviousView = null;
     renderNavigationSelection();
+    clearVisibleConversationUnread();
 }
 
 function updatePrivateComposer() {
@@ -1738,6 +1874,7 @@ function addPrivateMessage(message, fromUserId) {
         || state.privateMessages.has(String(message.id))
     ) return;
 
+    countIncomingMessage('private', fromUserId);
     state.privateMessages.add(String(message.id));
 
     if (state.selectedPrivateUser?.id === String(fromUserId)) {
@@ -4043,6 +4180,7 @@ function showToast(message, isError = false) {
 
 function initializeApp() {
     purgeLegacyPrivateHistory();
+    loadUnreadCounts();
     loadPrivateConnectionHistory();
     el('#top-user').textContent = state.user.name;
     updatePrivateComposer();
@@ -4129,6 +4267,7 @@ function removeRecentRoom(roomId) {
     const rooms = readRecentRooms().filter((room) => room.id !== roomId);
     saveRecentRooms(rooms);
     renderRecentRooms(rooms);
+    clearUnreadCount('room', roomId);
     try {
         window.localStorage.removeItem(localHistoryKey(roomId));
     } catch {
@@ -4220,6 +4359,7 @@ function renderRecentRooms(rooms) {
         detail.textContent = `Kode undangan · ${room.id}`;
         copy.append(name, detail);
         button.append(icon, copy);
+        appendUnreadBadge(button, 'room', room.id);
         container.append(button);
     }
 }
@@ -4342,12 +4482,14 @@ async function openRoom(room, allowEmpty = false) {
     showPublicRoomView();
 
     if (state.room?.id === room.id && state.room?.proof === room.proof) {
+        clearUnreadCount('room', room.id);
         renderNavigationSelection();
         return;
     }
     if (state.room) await leaveRoom();
 
     state.room = room;
+    clearUnreadCount('room', room.id);
     loadRoomConnectionHistory(room.id);
     renderNavigationSelection();
     state.onlineUsers.clear();
@@ -4949,19 +5091,21 @@ function toggleAllRecipients() {
     updateFileButton();
 }
 
-function addChatMessage(message) {
+function addChatMessage(message, countUnread = true) {
     if (
         !message?.id
         || typeof message.body !== 'string'
         || state.messages.has(String(message.id))
     ) return;
+    const own = String(message.user_id) === String(state.user.id);
+    if (countUnread && !own) countIncomingMessage('room', state.room?.id);
+
     state.messages.add(String(message.id));
     state.messageHistory.push(message);
     state.messageHistory = state.messageHistory.slice(-100);
     const list = el('#chat-messages');
     list.querySelector('.chat-empty')?.remove();
 
-    const own = String(message.user_id) === String(state.user.id);
     const row = document.createElement('article');
     row.className = `chat-message${own ? ' is-own' : ''}`;
     row.dataset.userId = String(message.user_id);
@@ -4989,7 +5133,7 @@ function loadLocalMessages(roomId) {
     try {
         const messages = JSON.parse(window.localStorage.getItem(localHistoryKey(roomId)) ?? '[]');
         if (Array.isArray(messages)) {
-            for (const message of messages.slice(-100)) addChatMessage(message);
+            for (const message of messages.slice(-100)) addChatMessage(message, false);
         }
     } catch {
         showToast('Riwayat lokal browser tidak dapat dibaca.', true);
@@ -6400,7 +6544,10 @@ function bindEvents() {
         markPrivateConnectionsOffline();
         if (state.call) void sendCallSignal(state.call, 'call-end').catch(() => {});
     });
-    document.addEventListener('visibilitychange', refreshPresenceOnResume);
+    document.addEventListener('visibilitychange', () => {
+        clearVisibleConversationUnread();
+        refreshPresenceOnResume();
+    });
     window.addEventListener('online', refreshPresenceOnResume);
 
     el('#theme-toggle').addEventListener('click', toggleTheme);

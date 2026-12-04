@@ -148,13 +148,24 @@
                         </form>
 
                         <div class="recent-heading">
-                            <span>Room terakhir</span>
+                            <span>Room Aktif</span>
                             <span class="recent-count" id="room-count">0</span>
                         </div>
 
                         <div id="recent-rooms" class="recent-rooms">
                             <p class="empty-note">
-                                Sesi yang pernah kamu ikuti di browser ini akan tampil di sini.
+                                Room yang sedang kamu ikuti akan tampil di sini.
+                            </p>
+                        </div>
+
+                        <div class="recent-heading room-history-heading">
+                            <span>Riwayat Room</span>
+                            <span class="recent-count" id="recent-room-history-count">0</span>
+                        </div>
+
+                        <div id="room-history" class="recent-rooms">
+                            <p class="empty-note">
+                                Room yang kamu tinggalkan akan tampil di sini selama 5 menit.
                             </p>
                         </div>
 

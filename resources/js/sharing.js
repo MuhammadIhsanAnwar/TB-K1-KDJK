@@ -466,6 +466,7 @@ function loadRoomConnectionHistory(roomId) {
             id: record.id,
             name: record.name.slice(0, 40),
             disconnectedAt: record.disconnectedAt,
+            session: typeof record.session === 'string' ? record.session : null,
         });
         scheduleRoomConnectionExpiry(record.id);
     }
@@ -485,6 +486,103 @@ function persistRoomConnectionHistory() {
     } catch (error) {
         console.error('Gagal menyimpan riwayat koneksi room.', error);
         showToast('Riwayat koneksi room tidak dapat disimpan di browser.', true);
+    }
+}
+
+function roomConnectionHistorySignalId() {
+    return `room-history:${state.room?.id ?? ''}`;
+}
+
+async function publishRoomConnectionHistory(action, details = {}) {
+    if (!state.channel || !state.room) return;
+
+    try {
+        await state.channel.publish('signal', {
+            transfer_id: roomConnectionHistorySignalId(),
+            to: '*',
+            type: 'room-history-sync',
+            payload: {
+                roomId: state.room.id,
+                action,
+                ...details,
+            },
+        });
+    } catch (error) {
+        console.error('Gagal menyinkronkan riwayat koneksi room.', error);
+        showToast('Riwayat koneksi room tidak dapat disinkronkan.', true);
+    }
+}
+
+function mergeRoomConnectionHistoryRecord(record) {
+    if (
+        !record
+        || typeof record.id !== 'string'
+        || !/^[0-9a-f-]{36}$/i.test(record.id)
+        || typeof record.name !== 'string'
+        || (record.session != null && typeof record.session !== 'string')
+        || !Number.isFinite(record.disconnectedAt)
+        || record.id === String(state.user.id)
+        || Date.now() - record.disconnectedAt >= ROOM_HISTORY_RETENTION_MS
+        || record.disconnectedAt > Date.now()
+    ) return false;
+
+    const online = state.onlineUsers.get(record.id);
+    if (online && (!record.session || !online.session || record.session !== online.session)) return false;
+    if (online) {
+        state.onlineUsers.delete(record.id);
+        state.blockedNetworkPeers.delete(record.id);
+        closeChatPeer(record.id);
+        renderOnlineUsers();
+    }
+
+    const existing = state.roomConnectionHistory.get(record.id);
+    const disconnectedAt = existing
+        ? Math.min(existing.disconnectedAt, record.disconnectedAt)
+        : record.disconnectedAt;
+    const name = record.name.slice(0, 40);
+    const session = record.session ?? existing?.session ?? null;
+    if (
+        existing?.disconnectedAt === disconnectedAt
+        && existing.name === name
+        && existing.session === session
+    ) return false;
+
+    state.roomConnectionHistory.set(record.id, {
+        id: record.id,
+        name,
+        disconnectedAt,
+        session,
+    });
+    scheduleRoomConnectionExpiry(record.id);
+    return true;
+}
+
+function handleRoomConnectionHistorySignal(from, signal) {
+    const payload = signal.payload;
+    if (
+        from === String(state.user.id)
+        || signal.transfer_id !== roomConnectionHistorySignalId()
+        || payload?.roomId !== state.room?.id
+    ) return;
+
+    let changed = false;
+    if (payload.action === 'offline') {
+        changed = mergeRoomConnectionHistoryRecord(payload.record);
+    } else if (payload.action === 'online') {
+        const userId = String(payload.userId ?? '');
+        if (state.roomConnectionHistory.has(userId)) {
+            forgetRoomConnectionHistory(userId);
+            return;
+        }
+    } else if (payload.action === 'snapshot' && Array.isArray(payload.entries)) {
+        for (const record of payload.entries) {
+            changed = mergeRoomConnectionHistoryRecord(record) || changed;
+        }
+    }
+
+    if (changed) {
+        persistRoomConnectionHistory();
+        renderRoomConnectionHistory();
     }
 }
 
@@ -521,14 +619,17 @@ function rememberRoomConnectionOffline(user, disconnectedAt = Date.now()) {
     if (userId === String(state.user.id)) return;
 
     const existing = state.roomConnectionHistory.get(userId);
-    state.roomConnectionHistory.set(userId, {
+    const record = {
         id: userId,
         name: user.name,
         disconnectedAt: existing?.disconnectedAt ?? disconnectedAt,
-    });
+        session: user.session ?? existing?.session ?? null,
+    };
+    state.roomConnectionHistory.set(userId, record);
     scheduleRoomConnectionExpiry(userId);
     persistRoomConnectionHistory();
     renderRoomConnectionHistory();
+    if (!existing) void publishRoomConnectionHistory('offline', { record });
 }
 
 function forgetRoomConnectionHistory(userId) {
@@ -4346,6 +4447,7 @@ function handlePresence(member) {
             rememberRoomConnectionOffline(current ?? {
                 id: clientId,
                 name: member.data?.name || `Pengguna ${clientId}`,
+                session: memberSession,
             }, disconnectedAt);
             if (current) closeChatPeer(clientId);
             renderOnlineUsers();
@@ -4364,6 +4466,7 @@ function handlePresence(member) {
             showToast(`${member.data?.name || 'Pengguna'} memakai IP publik berbeda; koneksi room dibatasi.`, true);
         }
     } else {
+        const hadConnectionHistory = state.roomConnectionHistory.has(clientId);
         forgetRoomConnectionHistory(clientId);
         if (
             known?.session
@@ -4385,6 +4488,16 @@ function handlePresence(member) {
         if (peer) peer.user = user;
         if (isValidUsername(member.data?.name)) {
             updateRoomMessageAuthor(clientId, user.name);
+        }
+
+        if (hadConnectionHistory) {
+            void publishRoomConnectionHistory('online', { userId: clientId });
+        }
+        if (member.action === 'enter' && clientId !== String(state.user.id)) {
+            const entries = [...state.roomConnectionHistory.values()]
+                .filter((record) => Date.now() - record.disconnectedAt < ROOM_HISTORY_RETENTION_MS)
+                .slice(0, 100);
+            void publishRoomConnectionHistory('snapshot', { entries });
         }
 
         if (
@@ -5246,12 +5359,18 @@ async function handleSignal(message) {
     const signal = message?.data;
     const identity = parseRoomClientId(message?.clientId);
     const from = identity?.userId;
+    const isRoomHistoryBroadcast = signal?.type === 'room-history-sync' && signal.to === '*';
     if (
         !signal
         || !identity
         || identity.fingerprint !== state.networkFingerprint
-        || signal.to !== String(state.user.id)
+        || (signal.to !== String(state.user.id) && !isRoomHistoryBroadcast)
     ) return;
+
+    if (signal.type === 'room-history-sync') {
+        handleRoomConnectionHistorySignal(from, signal);
+        return;
+    }
 
     if (signal.transfer_id === chatSignalId()) {
         try {

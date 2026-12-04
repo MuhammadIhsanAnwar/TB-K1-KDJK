@@ -1037,6 +1037,31 @@ function resetPrivateSession(userId, callEndedMessage, clearApproval = false) {
     }
 }
 
+function applyPrivateConversationEnded(userId, statusMessage) {
+    userId = String(userId);
+    state.approvedPrivateUsers.delete(userId);
+    state.pendingPrivateRequests.delete(userId);
+
+    const record = state.privateConnectionHistory.get(userId);
+    if (record) {
+        record.approved = false;
+        record.disconnectedAt = null;
+        record.lastConnectedAt = Date.now();
+    }
+
+    cancelPrivateConnectionTimers(userId);
+    resetPrivateSession(userId, 'Chat pribadi diakhiri.', true);
+    persistPrivateConnectionHistory();
+    renderPrivateConnectionHistory();
+
+    if (state.selectedPrivateUser?.id === userId) {
+        el('#private-chat-status').textContent = statusMessage;
+        updatePrivateComposer();
+    }
+
+    renderPrivateOnlineUsers();
+}
+
 function purgeLegacyPrivateHistory() {
     try {
         for (const key of Object.keys(window.localStorage)) {
@@ -1266,6 +1291,14 @@ function updatePrivateComposer() {
     el('#private-send-button').disabled = !canSend;
     const voiceSend = el('#private-voice-send');
     if (voiceSend) voiceSend.disabled = !canSend;
+    const endChatButton = el('#end-private-chat');
+    if (endChatButton) {
+        endChatButton.hidden = !(
+            userId
+            && state.approvedPrivateUsers.has(userId)
+            && state.privateOnlineUsers.has(userId)
+        );
+    }
 
     if (emptyMessage) {
         emptyMessage.textContent = canSend
@@ -1736,6 +1769,8 @@ function makePrivateChatPeer(user, initiator) {
     });
 
     peer.pc.addEventListener('connectionstatechange', () => {
+        if (!state.approvedPrivateUsers.has(userId)) return;
+
         if (peer.pc.connectionState === 'connected') {
             markPrivateConnectionOnline(userId, peer.user.name);
         }
@@ -1782,6 +1817,11 @@ function bindPrivateChatChannel(userId, channel) {
     peer.channel = channel;
 
     channel.addEventListener('message', (event) => {
+        if (
+            !state.approvedPrivateUsers.has(String(userId))
+            || state.privateChatPeers.get(String(userId)) !== peer
+        ) return;
+
         let frame;
 
         try {
@@ -1811,6 +1851,11 @@ function bindPrivateChatChannel(userId, channel) {
     });
 
     channel.addEventListener('open', () => {
+        if (!state.approvedPrivateUsers.has(String(userId))) {
+            channel.close();
+            return;
+        }
+
         markPrivateConnectionOnline(String(userId), peer.user.name);
         renderPrivateOnlineUsers();
 
@@ -1843,6 +1888,11 @@ function bindPrivateFileChannel(userId, channel) {
     channel.bufferedAmountLowThreshold = 256 * 1024;
 
     channel.addEventListener('message', (event) => {
+        if (
+            !state.approvedPrivateUsers.has(String(userId))
+            || state.privateChatPeers.get(String(userId)) !== peer
+        ) return;
+
         void receivePrivateFileData(peer, event.data);
     });
 
@@ -2457,6 +2507,40 @@ async function sendPrivateSignal(to, type, payload) {
     });
 }
 
+async function endPrivateChat() {
+    const user = state.selectedPrivateUser;
+    if (
+        !user
+        || !state.approvedPrivateUsers.has(String(user.id))
+        || !state.privateOnlineUsers.has(String(user.id))
+    ) return;
+
+    const confirmed = await showAppConfirm({
+        title: 'Akhiri chat pribadi',
+        message: `Akhiri komunikasi dengan ${user.name}? Riwayat pesan tetap tersimpan dan persetujuan baru diperlukan untuk memulai chat lagi.`,
+    });
+    if (!confirmed) return;
+
+    let notificationFailed = false;
+    try {
+        await sendPrivateSignal(user.id, 'private-chat-ended', {});
+    } catch (error) {
+        console.error('Pemberitahuan pengakhiran chat pribadi gagal dikirim.', error);
+        notificationFailed = true;
+    }
+
+    applyPrivateConversationEnded(
+        user.id,
+        'Chat diakhiri. Pilih pengguna lagi untuk meminta persetujuan baru.',
+    );
+
+    if (notificationFailed) {
+        showToast('Chat diakhiri di perangkat ini, tetapi pemberitahuan ke pengguna lain gagal dikirim.', true);
+    } else {
+        showToast('Chat pribadi diakhiri. Persetujuan baru diperlukan untuk memulai lagi.');
+    }
+}
+
 async function handlePrivateSignal(message) {
     const signal = message?.data;
     const identity = parseRoomClientId(message?.clientId);
@@ -2479,6 +2563,19 @@ async function handlePrivateSignal(message) {
     // Sinyal dari tab lama pengguna ini (sebelum refresh) tidak boleh menyambung ulang
     // koneksi atau riwayat sesi lama.
     if (user.session && signal.session !== user.session) return;
+
+    if (
+        signal.scope === 'private-chat'
+        && signal.type === 'private-chat-ended'
+        && state.approvedPrivateUsers.has(from)
+    ) {
+        applyPrivateConversationEnded(
+            from,
+            `${user.name} mengakhiri chat. Persetujuan baru diperlukan untuk memulai lagi.`,
+        );
+        showToast(`${user.name} mengakhiri chat pribadi.`);
+        return;
+    }
 
     if (signal.scope === 'call') {
         if (!state.approvedPrivateUsers.has(from)) return;
@@ -5763,20 +5860,32 @@ async function startRoomQrCamera() {
     const video = el('#room-qr-video');
     const status = el('#room-qr-status');
 
+    if (!window.isSecureContext) {
+        status.textContent = 'Kamera hanya bisa dipakai melalui HTTPS atau localhost.';
+        el('#retry-room-qr-camera').hidden = false;
+        return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia) {
-        status.textContent = 'Kamera membutuhkan browser yang mendukung HTTPS.';
+        status.textContent = 'Browser ini tidak mendukung akses kamera. Buka melalui HTTPS atau localhost.';
         el('#retry-room-qr-camera').hidden = false;
         return;
     }
 
     try {
-        await loadRoomQrDecoder();
-        if (!dialog.open) return;
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: { facingMode: { ideal: 'environment' } },
-        });
+        let stream;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { facingMode: { ideal: 'environment' } },
+            });
+        } catch (error) {
+            if (!['OverconstrainedError', 'NotFoundError'].includes(error?.name)) throw error;
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: true,
+            });
+        }
 
         if (!dialog.open) {
             stream.getTracks().forEach((track) => track.stop());
@@ -5786,13 +5895,20 @@ async function startRoomQrCamera() {
         roomQrCameraStream = stream;
         video.srcObject = stream;
         await video.play();
+
+        status.textContent = 'Kamera aktif, menyiapkan pemindai QR...';
+        await loadRoomQrDecoder();
+        if (!dialog.open || !roomQrCameraStream) return;
+
         roomQrLastScanAt = 0;
         status.textContent = 'Arahkan kamera ke QR undangan room.';
         roomQrAnimationFrame = window.requestAnimationFrame(scanRoomQrFrame);
     } catch (error) {
         stopRoomQrCamera();
         if (!dialog.open) return;
-        status.textContent = `Kamera tidak dapat diakses: ${error.message}`;
+        status.textContent = error?.name === 'InsecureContextError'
+            ? error.message
+            : mediaErrorMessage(error, 'kamera');
         el('#retry-room-qr-camera').hidden = false;
     }
 }
@@ -6180,6 +6296,10 @@ function bindEvents() {
     bindAttachMenus();
     bindCameraDialog();
     bindStickerSystem();
+
+    el('#end-private-chat').addEventListener('click', () => {
+        void endPrivateChat();
+    });
 
     el('#close-private-chat').addEventListener('click', () => {
     state.selectedPrivateUser = null;

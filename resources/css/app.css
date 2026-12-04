@@ -931,6 +931,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .private-chat-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .call-start-button { gap: 6px; }
 .call-start-button svg { width: 14px; height: 14px; }
+.private-end-button { color: #9b3d3d; border-color: #e4c4c4; }
+.private-end-button:hover:not(:disabled) { color: #7f2727; border-color: #d7a4a4; background: #fff5f5; }
 
 /* Dialog panggilan */
 .call-dialog { margin: auto; width: min(94vw, 760px); max-width: 100vw; height: min(86vh, 560px); max-height: 100dvh; padding: 0; overflow: hidden; border: 0; border-radius: 8px; color: #fff; background: #0f2333; box-shadow: 0 18px 48px #0b1a2659; }
@@ -1136,6 +1138,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 [data-theme="dark"] .transfer-state.is-error { color: #f38688; }
 
 [data-theme="dark"] .private-chat-panel { border-color: #3f4147; background: #313338; }
+[data-theme="dark"] .private-end-button { color: #f3a6a8; border-color: #5a3438; background: #352528; }
+[data-theme="dark"] .private-end-button:hover:not(:disabled) { color: #ffd1d2; border-color: #754148; background: #452b2f; }
 [data-theme="dark"] .private-chat-header { border-bottom-color: #3f4147; }
 [data-theme="dark"] .private-chat-header h2 { color: #f2f3f5; }
 [data-theme="dark"] .private-file-section { border-color: #3f4147; background: #2b2d31; }

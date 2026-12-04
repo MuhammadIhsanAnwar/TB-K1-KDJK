@@ -439,6 +439,15 @@
                                     </button>
 
                                     <button
+                                        id="end-private-chat"
+                                        class="button button-outline button-small private-end-button"
+                                        type="button"
+                                        hidden
+                                    >
+                                        Akhiri chat
+                                    </button>
+
+                                    <button
                                         id="close-private-chat"
                                         class="button button-outline button-small close-chat-button"
                                         type="button"

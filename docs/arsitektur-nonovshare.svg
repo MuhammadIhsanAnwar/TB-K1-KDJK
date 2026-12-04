@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1540" viewBox="0 0 1000 1540" style="display:block;width:100%;height:auto" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" style="display:block;width:100%;height:auto" role="img" aria-labelledby="title description">
   <title id="title">Arsitektur NonovShare</title>
-  <desc id="description">Diagram arsitektur NonovShare. Browser mengakses hosting Laravel melalui HTTPS, Laravel menerbitkan proof dan token Ably, Ably mengelola presence serta signaling, dan browser bertukar chat, file, serta media secara langsung melalui WebRTC. Histori disimpan pada browser.</desc>
+  <desc id="description">Diagram lanskap rasio 16 banding 9. Browser mengakses hosting Laravel melalui HTTPS. Laravel menerbitkan proof dan token Ably. Ably menangani presence serta signaling, sementara chat dan file ditransfer langsung antar-browser melalui WebRTC. Histori disimpan pada browser.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f6f9fc"/>
@@ -20,154 +20,154 @@
     </marker>
     <style>
       text { font-family: Inter, "Segoe UI", Arial, sans-serif; fill: #173247; }
-      .title { font-size: 36px; font-weight: 750; letter-spacing: -.5px; }
+      .title { font-size: 34px; font-weight: 750; letter-spacing: -.5px; }
       .subtitle { font-size: 16px; fill: #61798b; }
       .card { fill: #fff; stroke: #d9e5ed; stroke-width: 1.5; }
-      .heading { font-size: 23px; font-weight: 720; }
+      .heading { font-size: 22px; font-weight: 720; }
       .subheading { font-size: 14px; fill: #718696; }
-      .section { font-size: 16px; font-weight: 700; }
-      .body { font-size: 14px; fill: #526a7c; }
+      .section { font-size: 15px; font-weight: 700; }
+      .body { font-size: 13px; fill: #526a7c; }
       .small { font-size: 12px; fill: #647d8e; }
       .pill { font-size: 12px; font-weight: 700; }
-      .icon-letter { font-size: 11px; font-weight: 750; }
+      .icon-letter { font-size: 10px; font-weight: 750; }
     </style>
   </defs>
 
-  <rect width="1000" height="1540" fill="url(#background)"/>
-  <circle cx="950" cy="50" r="140" fill="#dcecf4" opacity=".58"/>
-  <circle cx="15" cy="1480" r="165" fill="#e0edf4" opacity=".6"/>
+  <rect width="1600" height="900" fill="url(#background)"/>
+  <circle cx="1540" cy="50" r="150" fill="#dcecf4" opacity=".58"/>
+  <circle cx="20" cy="880" r="150" fill="#e0edf4" opacity=".6"/>
 
-  <text x="58" y="75" class="title">Arsitektur NonovShare</text>
-  <text x="60" y="108" class="subtitle">Chat dan berbagi file langsung antar-browser</text>
-  <rect x="60" y="130" width="330" height="34" rx="17" fill="#e5f0f6"/>
-  <circle cx="79" cy="147" r="5" fill="#278968"/>
-  <text x="94" y="152" class="pill" fill="#15577f">nonovshare.neoverse.my.id</text>
+  <text x="64" y="67" class="title">Arsitektur NonovShare</text>
+  <text x="66" y="98" class="subtitle">Chat dan berbagi file langsung antar-browser</text>
+  <rect x="1190" y="44" width="346" height="38" rx="19" fill="#e5f0f6"/>
+  <circle cx="1212" cy="63" r="5" fill="#278968"/>
+  <text x="1227" y="68" class="pill" fill="#15577f">nonovshare.neoverse.my.id</text>
 
   <g filter="url(#shadow)">
-    <rect x="60" y="194" width="880" height="238" rx="22" class="card"/>
-    <rect x="60" y="518" width="880" height="250" rx="22" class="card"/>
-    <rect x="60" y="906" width="880" height="204" rx="22" class="card"/>
-    <rect x="60" y="1196" width="880" height="292" rx="22" class="card"/>
+    <rect x="64" y="140" width="440" height="344" rx="20" class="card"/>
+    <rect x="580" y="140" width="440" height="344" rx="20" class="card"/>
+    <rect x="1096" y="140" width="440" height="344" rx="20" class="card"/>
+    <rect x="64" y="604" width="1472" height="236" rx="22" class="card"/>
   </g>
 
   <g>
-    <rect x="88" y="222" width="52" height="52" rx="16" fill="#e7f2f8"/>
-    <rect x="104" y="231" width="20" height="33" rx="4" fill="none" stroke="#17658f" stroke-width="2.5"/>
-    <line x1="110" y1="258" x2="118" y2="258" stroke="#17658f" stroke-width="2"/>
-    <text x="158" y="245" class="heading">Browser pengguna</text>
-    <text x="158" y="269" class="subheading">Frontend · JavaScript · WebRTC</text>
+    <rect x="88" y="164" width="48" height="48" rx="14" fill="#e7f2f8"/>
+    <rect x="103" y="171" width="18" height="33" rx="4" fill="none" stroke="#17658f" stroke-width="2.4"/>
+    <line x1="109" y1="198" x2="116" y2="198" stroke="#17658f" stroke-width="2"/>
+    <text x="152" y="184" class="heading">Browser pengguna</text>
+    <text x="152" y="205" class="subheading">Frontend · JavaScript · WebRTC</text>
 
-    <rect x="90" y="302" width="252" height="98" rx="15" fill="#f3f8fb"/>
-    <circle cx="116" cy="331" r="14" fill="#dceef6"/>
-    <text x="116" y="335" text-anchor="middle" class="icon-letter" fill="#15577f">UI</text>
-    <text x="140" y="336" class="section">Antarmuka</text>
-    <text x="108" y="369" class="body">Blade · CSS · JS · QR</text>
-    <text x="108" y="389" class="small">Aset dibangun dengan Vite</text>
+    <rect x="88" y="232" width="392" height="58" rx="12" fill="#f3f8fb"/>
+    <circle cx="112" cy="261" r="13" fill="#dceef6"/>
+    <text x="112" y="265" text-anchor="middle" class="icon-letter" fill="#15577f">UI</text>
+    <text x="136" y="258" class="section">Antarmuka web</text>
+    <text x="136" y="278" class="body">Blade · CSS · JavaScript · QR · Vite</text>
 
-    <rect x="374" y="302" width="252" height="98" rx="15" fill="#f3f8fb"/>
-    <circle cx="400" cy="331" r="14" fill="#dceef6"/>
-    <text x="400" y="335" text-anchor="middle" class="icon-letter" fill="#15577f">ID</text>
-    <text x="424" y="336" class="section">Identitas &amp; room</text>
-    <text x="392" y="369" class="body">Dibuat oleh browser</text>
-    <text x="392" y="389" class="small">UUID pengguna · kode undangan</text>
+    <rect x="88" y="302" width="392" height="58" rx="12" fill="#f3f8fb"/>
+    <circle cx="112" cy="331" r="13" fill="#dceef6"/>
+    <text x="112" y="335" text-anchor="middle" class="icon-letter" fill="#15577f">ID</text>
+    <text x="136" y="328" class="section">Identitas dan room</text>
+    <text x="136" y="348" class="body">UUID browser · kode undangan 12 karakter</text>
 
-    <rect x="658" y="302" width="252" height="98" rx="15" fill="#eaf6f0"/>
-    <circle cx="684" cy="331" r="14" fill="#d5eee2"/>
-    <text x="684" y="335" text-anchor="middle" class="icon-letter" fill="#207b5c">DB</text>
-    <text x="708" y="336" class="section">Penyimpanan lokal</text>
-    <text x="676" y="369" class="body">localStorage perangkat</text>
-    <text x="676" y="389" class="small">Histori · stiker · unread</text>
+    <rect x="88" y="372" width="392" height="58" rx="12" fill="#eaf6f0"/>
+    <circle cx="112" cy="401" r="13" fill="#d5eee2"/>
+    <text x="112" y="405" text-anchor="middle" class="icon-letter" fill="#207b5c">DB</text>
+    <text x="136" y="398" class="section">Penyimpanan lokal</text>
+    <text x="136" y="418" class="body">localStorage · histori · stiker · unread</text>
+    <text x="88" y="461" class="small">Chat dan file tetap berada di perangkat pengguna.</text>
   </g>
 
   <g>
-    <path d="M425 432V500" fill="none" stroke="#17658f" stroke-width="3" marker-end="url(#arrow-blue)"/>
-    <path d="M575 518V450" fill="none" stroke="#17658f" stroke-width="3" marker-end="url(#arrow-blue)"/>
-    <rect x="315" y="448" width="152" height="28" rx="14" fill="#e5f0f6"/>
-    <text x="391" y="467" text-anchor="middle" class="pill" fill="#15577f">HTTPS · API</text>
-    <rect x="533" y="478" width="188" height="28" rx="14" fill="#e5f0f6"/>
-    <text x="627" y="497" text-anchor="middle" class="pill" fill="#15577f">Halaman · proof · JWT</text>
+    <rect x="604" y="164" width="48" height="48" rx="14" fill="#e7f2f8"/>
+    <path d="M617 180h22v18h-22zM621 175h14v5h-14zM621 186h14M621 192h10" fill="none" stroke="#17658f" stroke-width="2.2" stroke-linejoin="round"/>
+    <text x="668" y="184" class="heading">Hosting Laravel</text>
+    <text x="668" y="205" class="subheading">PHP 8.3+ · document root ke /public</text>
+
+    <rect x="604" y="232" width="392" height="58" rx="12" fill="#f3f8fb"/>
+    <circle cx="628" cy="261" r="13" fill="#dceef6"/>
+    <text x="628" y="265" text-anchor="middle" class="icon-letter" fill="#15577f">WEB</text>
+    <text x="652" y="258" class="section">Laravel + Blade</text>
+    <text x="652" y="278" class="body">Menyajikan halaman dan aset public/build</text>
+
+    <rect x="604" y="302" width="392" height="58" rx="12" fill="#f3f8fb"/>
+    <circle cx="628" cy="331" r="13" fill="#dceef6"/>
+    <text x="628" y="335" text-anchor="middle" class="icon-letter" fill="#15577f">API</text>
+    <text x="652" y="328" class="section">Verifikasi jaringan</text>
+    <text x="652" y="348" class="body">IP publik · fingerprint · proof HMAC</text>
+
+    <rect x="604" y="372" width="392" height="58" rx="12" fill="#fff6e8"/>
+    <circle cx="628" cy="401" r="13" fill="#f6e8ca"/>
+    <text x="628" y="405" text-anchor="middle" class="icon-letter" fill="#95651e">JWT</text>
+    <text x="652" y="398" class="section">Token akses Ably</text>
+    <text x="652" y="418" class="body">Channel terbatas · berlaku 10 menit</text>
+    <text x="604" y="461" class="small">APP_KEY dan ABLY_API_KEY disimpan di server.</text>
   </g>
 
   <g>
-    <rect x="88" y="546" width="52" height="52" rx="16" fill="#e7f2f8"/>
-    <path d="M102 563h25v20h-25zM107 558h15v5h-15zM107 569h15M107 575h11" fill="none" stroke="#17658f" stroke-width="2.4" stroke-linejoin="round"/>
-    <text x="158" y="569" class="heading">Hosting Laravel</text>
-    <text x="158" y="593" class="subheading">PHP 8.3+ · domain mengarah ke folder /public</text>
+    <rect x="1120" y="164" width="48" height="48" rx="14" fill="#f0ebfa"/>
+    <circle cx="1144" cy="188" r="11" fill="none" stroke="#7655b5" stroke-width="2.3"/>
+    <circle cx="1144" cy="188" r="4" fill="#7655b5"/>
+    <path d="M1144 172v5M1144 199v5M1128 188h5M1155 188h5" stroke="#7655b5" stroke-width="2"/>
+    <text x="1184" y="184" class="heading">Ably Realtime</text>
+    <text x="1184" y="205" class="subheading">Layanan realtime eksternal</text>
 
-    <rect x="90" y="622" width="252" height="112" rx="15" fill="#f3f8fb"/>
-    <circle cx="116" cy="651" r="14" fill="#dceef6"/>
-    <text x="116" y="655" text-anchor="middle" class="icon-letter" fill="#15577f">WEB</text>
-    <text x="140" y="656" class="section">Laravel + Blade</text>
-    <text x="108" y="690" class="body">UI dan API aplikasi</text>
-    <text x="108" y="712" class="small">Aset statis dari public/build</text>
+    <rect x="1120" y="232" width="392" height="58" rx="12" fill="#f7f4fc"/>
+    <circle cx="1144" cy="261" r="13" fill="#e8dff8"/>
+    <text x="1144" y="265" text-anchor="middle" class="icon-letter" fill="#6545a4">01</text>
+    <text x="1168" y="258" class="section">Presence</text>
+    <text x="1168" y="278" class="body">Status pengguna online / offline</text>
 
-    <rect x="374" y="622" width="252" height="112" rx="15" fill="#f3f8fb"/>
-    <circle cx="400" cy="651" r="14" fill="#dceef6"/>
-    <text x="400" y="655" text-anchor="middle" class="icon-letter" fill="#15577f">HMAC</text>
-    <text x="424" y="656" class="section">Verifikasi room</text>
-    <text x="392" y="690" class="body">IP publik · fingerprint</text>
-    <text x="392" y="712" class="small">Proof undangan terkait jaringan</text>
+    <rect x="1120" y="302" width="392" height="58" rx="12" fill="#f7f4fc"/>
+    <circle cx="1144" cy="331" r="13" fill="#e8dff8"/>
+    <text x="1144" y="335" text-anchor="middle" class="icon-letter" fill="#6545a4">02</text>
+    <text x="1168" y="328" class="section">Signaling WebRTC</text>
+    <text x="1168" y="348" class="body">Offer · answer · ICE candidates</text>
 
-    <rect x="658" y="622" width="252" height="112" rx="15" fill="#fff6e8"/>
-    <circle cx="684" cy="651" r="14" fill="#f6e8ca"/>
-    <text x="684" y="655" text-anchor="middle" class="icon-letter" fill="#95651e">JWT</text>
-    <text x="708" y="656" class="section">Token Ably</text>
-    <text x="676" y="690" class="body">Diterbitkan oleh server</text>
-    <text x="676" y="712" class="small">Channel terbatas · 10 menit</text>
+    <rect x="1120" y="372" width="392" height="58" rx="12" fill="#f7f4fc"/>
+    <circle cx="1144" cy="401" r="13" fill="#e8dff8"/>
+    <text x="1144" y="405" text-anchor="middle" class="icon-letter" fill="#6545a4">!</text>
+    <text x="1168" y="398" class="section">Bukan relay pesan/file</text>
+    <text x="1168" y="418" class="body">Hanya membantu peer saling terhubung</text>
   </g>
 
   <g>
-    <path d="M900 432H960V1008H940" fill="none" stroke="#7655b5" stroke-width="3" stroke-dasharray="8 7" marker-start="url(#arrow-purple)" marker-end="url(#arrow-purple)"/>
-    <rect x="500" y="823" width="400" height="34" rx="17" fill="#f0ebfa"/>
-    <text x="700" y="845" text-anchor="middle" class="pill" fill="#6545a4">Koneksi browser ⇄ Ably · signaling</text>
+    <path d="M504 278H572" fill="none" stroke="#17658f" stroke-width="3" marker-end="url(#arrow-blue)"/>
+    <rect x="507" y="246" width="62" height="23" rx="11" fill="#e5f0f6"/>
+    <text x="538" y="262" text-anchor="middle" class="pill" fill="#15577f">HTTPS</text>
+    <path d="M580 350H512" fill="none" stroke="#17658f" stroke-width="3" marker-end="url(#arrow-blue)"/>
+    <rect x="505" y="357" width="70" height="23" rx="11" fill="#e5f0f6"/>
+    <text x="540" y="373" text-anchor="middle" class="pill" fill="#15577f">API / JWT</text>
   </g>
 
   <g>
-    <circle cx="116" cy="950" r="24" fill="#f0ebfa"/>
-    <circle cx="116" cy="950" r="11" fill="none" stroke="#7655b5" stroke-width="2.5"/>
-    <circle cx="116" cy="950" r="4" fill="#7655b5"/>
-    <text x="158" y="946" class="heading">Ably Realtime</text>
-    <text x="158" y="970" class="subheading">Layanan eksternal untuk membantu browser menemukan peer</text>
-
-    <rect x="90" y="996" width="382" height="82" rx="15" fill="#f7f4fc"/>
-    <text x="112" y="1027" class="section">Presence</text>
-    <text x="112" y="1052" class="body">Status pengguna online / offline</text>
-
-    <rect x="492" y="996" width="418" height="82" rx="15" fill="#f7f4fc"/>
-    <text x="514" y="1027" class="section">Signaling WebRTC</text>
-    <text x="514" y="1052" class="body">Offer · answer · ICE candidates</text>
-
-    <rect x="90" y="1085" width="820" height="1" fill="#e2e8ee"/>
-    <text x="500" y="1100" text-anchor="middle" class="small">Ably tidak menyimpan atau merelai isi pesan dan file</text>
+    <path d="M460 484V542H1320V484" fill="none" stroke="#7655b5" stroke-width="3" stroke-dasharray="8 7" marker-start="url(#arrow-purple)" marker-end="url(#arrow-purple)"/>
+    <rect x="620" y="527" width="540" height="30" rx="15" fill="#f0ebfa"/>
+    <text x="890" y="547" text-anchor="middle" class="pill" fill="#6545a4">Browser ⇄ Ably · presence dan signaling</text>
   </g>
 
   <g>
-    <text x="92" y="1242" class="heading">Transfer langsung antar-browser</text>
-    <text x="94" y="1267" class="subheading">Data percakapan berjalan melalui koneksi peer-to-peer, bukan melewati server aplikasi</text>
+    <text x="92" y="646" class="heading">Transfer langsung antar-browser</text>
+    <text x="94" y="670" class="subheading">Signaling membuka koneksi; konten mengalir peer-to-peer, bukan melalui server aplikasi</text>
 
-    <rect x="96" y="1312" width="250" height="108" rx="17" fill="#f2f8fb" stroke="#d7e5ed"/>
-    <rect x="118" y="1336" width="42" height="42" rx="12" fill="#dceef6"/>
-    <rect x="131" y="1342" width="16" height="29" rx="3" fill="none" stroke="#17658f" stroke-width="2"/>
-    <text x="176" y="1350" class="section">Browser A</text>
-    <text x="176" y="1374" class="body">Peer</text>
-    <text x="118" y="1402" class="small">Histori disimpan lokal</text>
+    <rect x="104" y="697" width="270" height="91" rx="16" fill="#f2f8fb" stroke="#d7e5ed"/>
+    <rect x="124" y="718" width="42" height="42" rx="12" fill="#dceef6"/>
+    <rect x="137" y="724" width="16" height="29" rx="3" fill="none" stroke="#17658f" stroke-width="2"/>
+    <text x="182" y="735" class="section">Browser A</text>
+    <text x="182" y="757" class="body">Pengirim / penerima</text>
 
-    <rect x="654" y="1312" width="250" height="108" rx="17" fill="#f2f8fb" stroke="#d7e5ed"/>
-    <rect x="676" y="1336" width="42" height="42" rx="12" fill="#dceef6"/>
-    <rect x="689" y="1342" width="16" height="29" rx="3" fill="none" stroke="#17658f" stroke-width="2"/>
-    <text x="734" y="1350" class="section">Browser B</text>
-    <text x="734" y="1374" class="body">Peer</text>
-    <text x="676" y="1402" class="small">Menyetujui transfer file</text>
+    <rect x="1226" y="697" width="270" height="91" rx="16" fill="#f2f8fb" stroke="#d7e5ed"/>
+    <rect x="1246" y="718" width="42" height="42" rx="12" fill="#dceef6"/>
+    <rect x="1259" y="724" width="16" height="29" rx="3" fill="none" stroke="#17658f" stroke-width="2"/>
+    <text x="1304" y="735" class="section">Browser B</text>
+    <text x="1304" y="757" class="body">Pengirim / penerima</text>
 
-    <path d="M346 1348H642" fill="none" stroke="#278968" stroke-width="4" marker-end="url(#arrow-green)"/>
-    <path d="M642 1390H346" fill="none" stroke="#278968" stroke-width="4" marker-end="url(#arrow-green)"/>
-    <rect x="384" y="1319" width="220" height="30" rx="15" fill="#e7f5ee"/>
-    <text x="494" y="1340" text-anchor="middle" class="pill" fill="#207b5c">WebRTC DataChannel</text>
-    <text x="494" y="1416" text-anchor="middle" class="small" fill="#207b5c">Chat · file · audio · video</text>
+    <path d="M374 742H1218" fill="none" stroke="#278968" stroke-width="4" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)"/>
+    <rect x="590" y="724" width="412" height="36" rx="18" fill="#e7f5ee" stroke="#d4eadf"/>
+    <text x="796" y="747" text-anchor="middle" class="pill" fill="#207b5c">WebRTC DataChannel · chat · file · audio/video</text>
 
-    <rect x="96" y="1440" width="808" height="32" rx="16" fill="#fff6e8"/>
-    <text x="500" y="1461" text-anchor="middle" class="small" fill="#805a20">STUN Google untuk discovery · tanpa TURN, sehingga sebagian NAT/firewall dapat menghalangi koneksi</text>
+    <rect x="104" y="805" width="1392" height="23" rx="11" fill="#fff6e8"/>
+    <text x="800" y="821" text-anchor="middle" class="small" fill="#805a20">STUN Google untuk discovery · tanpa TURN; NAT/firewall tertentu dapat menghalangi koneksi langsung</text>
   </g>
 
-  <text x="60" y="1520" class="small">Server mengelola halaman dan otorisasi. Isi chat/file tidak disimpan di server.</text>
+  <text x="64" y="875" class="small">Penyimpanan chat bersifat lokal per browser. Server mengelola halaman, verifikasi, dan token akses.</text>
 </svg>
